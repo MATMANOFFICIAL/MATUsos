@@ -24,6 +24,7 @@
 - **Plan Ogólny WEiI PRz (`pei.prz.edu.pl`)**:
   - Przeglądanie planu ogólnego dla wybranego semestru (`Zima` / `Lato`), grupy i tygodnia **A / B** z lokalnym cache HTML.
   - Jedno kliknięcie **„Importuj semestr”** uzupełnia lokalny plan zajęć na bieżący semestr z uwzględnieniem aktualnego tygodnia (A lub B).
+  - Przydatne w wypadku gdy serwery USOS nie działają albo nie chcemy się logować
 - **Kafelki usług USOS API („Więcej”)**:
   - Kalendarz akademicki, Płatności i czesne, Ankiety studenckie, Aktualności PRz, Katalog przedmiotów, Katalog osób, Budynki i sale, Programy studiów, Prace dyplomowe, Poczta USOS.
 - **Dowolny układ aplikacji**:
