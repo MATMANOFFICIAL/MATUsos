@@ -20,14 +20,15 @@ data class ScheduleEvent(
     val updatedAt: Long
 ) {
     fun isOngoingNow(): Boolean {
-        val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-        if (dateYmd != today) return false
         return try {
+            val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            if (dateYmd != today) return false
             val now = LocalTime.now()
-            val start = LocalTime.parse(startTime)
-            val end = LocalTime.parse(endTime)
+            val formatter = DateTimeFormatter.ofPattern("[H:mm][HH:mm]")
+            val start = LocalTime.parse(startTime, formatter)
+            val end = LocalTime.parse(endTime, formatter)
             !now.isBefore(start) && now.isBefore(end)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
