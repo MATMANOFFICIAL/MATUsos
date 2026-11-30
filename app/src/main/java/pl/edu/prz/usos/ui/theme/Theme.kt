@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 // Logo-inspired Navy & Gold palette (from MATUsos logo)
 val PrzNavy = Color(0xFF0E1D3B)
@@ -23,8 +24,32 @@ val PrzSurface = Color(0xFFFFFFFF)
 enum class ThemeMode(val label: String) {
     SYSTEM("Systemowy"),
     LIGHT("Jasny"),
-    DARK("Ciemny")
+    DARK("Ciemny"),
+    AMOLED("AMOLED"),
+    CUSTOM("Własny")
 }
+
+enum class CustomBaseBg(val label: String) {
+    LIGHT("Jasne tło"),
+    DARK("Ciemne tło"),
+    AMOLED("AMOLED")
+}
+
+data class ThemeAccentOption(
+    val name: String,
+    val colorLong: Long
+)
+
+val AccentPalette = listOf(
+    ThemeAccentOption("Złoty", 0xFFD4A843),
+    ThemeAccentOption("Granat PRz", 0xFF0E1D3B),
+    ThemeAccentOption("Błękit", 0xFF1E88E5),
+    ThemeAccentOption("Szmaragd", 0xFF26A69A),
+    ThemeAccentOption("Fiolet", 0xFF8E24AA),
+    ThemeAccentOption("Koral", 0xFFE53935),
+    ThemeAccentOption("Pomarańcz", 0xFFFB8C00),
+    ThemeAccentOption("Róż", 0xFFD81B60)
+)
 
 private val PrzLightColorScheme = lightColorScheme(
     primary = PrzNavy,
@@ -64,18 +89,66 @@ private val PrzDarkColorScheme = darkColorScheme(
     outline = Color(0xFF334973)
 )
 
+private val PrzAmoledColorScheme = darkColorScheme(
+    primary = PrzGoldLight,
+    onPrimary = Color.Black,
+    primaryContainer = Color(0xFF1C1C1C),
+    onPrimaryContainer = PrzGoldLight,
+    secondary = PrzGold,
+    onSecondary = Color.Black,
+    secondaryContainer = Color(0xFF141414),
+    onSecondaryContainer = Color(0xFFECF1FA),
+    tertiary = PrzTeal,
+    background = Color.Black,
+    onBackground = Color(0xFFF5F7FA),
+    surface = Color(0xFF0C0C0C),
+    onSurface = Color(0xFFF5F7FA),
+    surfaceVariant = Color(0xFF181818),
+    onSurfaceVariant = Color(0xFFB0B8C5),
+    outline = Color(0xFF2C2C2C)
+)
+
 @Composable
 fun UsosPrzTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    customBaseBg: CustomBaseBg = CustomBaseBg.DARK,
+    customPrimary: Color = PrzGoldLight,
+    customSecondary: Color = PrzTeal,
     content: @Composable () -> Unit
 ) {
-    val useDark = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+    val systemDark = isSystemInDarkTheme()
+    val scheme = when (themeMode) {
+        ThemeMode.SYSTEM -> if (systemDark) PrzDarkColorScheme else PrzLightColorScheme
+        ThemeMode.LIGHT -> PrzLightColorScheme
+        ThemeMode.DARK -> PrzDarkColorScheme
+        ThemeMode.AMOLED -> PrzAmoledColorScheme
+        ThemeMode.CUSTOM -> {
+            val onPrimary = if (customPrimary.luminance() > 0.45f) Color(0xFF081124) else Color.White
+            val onSecondary = if (customSecondary.luminance() > 0.45f) Color(0xFF081124) else Color.White
+            when (customBaseBg) {
+                CustomBaseBg.LIGHT -> PrzLightColorScheme.copy(
+                    primary = customPrimary,
+                    onPrimary = onPrimary,
+                    secondary = customSecondary,
+                    onSecondary = onSecondary
+                )
+                CustomBaseBg.DARK -> PrzDarkColorScheme.copy(
+                    primary = customPrimary,
+                    onPrimary = onPrimary,
+                    secondary = customSecondary,
+                    onSecondary = onSecondary
+                )
+                CustomBaseBg.AMOLED -> PrzAmoledColorScheme.copy(
+                    primary = customPrimary,
+                    onPrimary = onPrimary,
+                    secondary = customSecondary,
+                    onSecondary = onSecondary
+                )
+            }
+        }
     }
     MaterialTheme(
-        colorScheme = if (useDark) PrzDarkColorScheme else PrzLightColorScheme,
+        colorScheme = scheme,
         content = content
     )
 }

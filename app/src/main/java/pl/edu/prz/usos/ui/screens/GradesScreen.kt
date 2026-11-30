@@ -92,7 +92,7 @@ fun GradesScreen(
         if (grades.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Brak zapisanych ocen w kopii lokalnej.\nZsynchronizuj z USOS lub włącz dane Demo w zakładce Konto.",
+                    text = "Brak zapisanych ocen w kopii lokalnej.\nZsynchronizuj z USOS PRz w zakładce Konto.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF607D8B),
                     modifier = Modifier.padding(24.dp)

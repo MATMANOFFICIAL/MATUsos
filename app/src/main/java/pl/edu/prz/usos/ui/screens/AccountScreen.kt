@@ -1,6 +1,10 @@
 package pl.edu.prz.usos.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +59,8 @@ import pl.edu.prz.usos.data.local.NotificationSettings
 import pl.edu.prz.usos.data.local.SyncSettings
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.remote.AuthPreferences
+import pl.edu.prz.usos.ui.theme.AccentPalette
+import pl.edu.prz.usos.ui.theme.CustomBaseBg
 import pl.edu.prz.usos.ui.theme.PrzBlue
 import pl.edu.prz.usos.ui.theme.PrzGoldLight
 import pl.edu.prz.usos.ui.theme.PrzNavy
@@ -77,6 +86,12 @@ fun AccountScreen(
     onClearCache: () -> Unit,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    customBaseBg: CustomBaseBg,
+    onCustomBaseBgChange: (CustomBaseBg) -> Unit,
+    customPrimaryLong: Long,
+    onCustomPrimaryChange: (Long) -> Unit,
+    customSecondaryLong: Long,
+    onCustomSecondaryChange: (Long) -> Unit,
     modulesConfig: List<ModuleConfig>,
     onSetModulePlacement: (AppModule, ModulePlacement) -> Unit,
     onMoveModule: (AppModule, Int) -> Unit,
@@ -132,13 +147,16 @@ fun AccountScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                     Text(
-                        "Wygląd aplikacji (Dark Mode)",
+                        "Wygląd aplikacji i motywy",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         ThemeMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = themeMode == mode,
@@ -146,6 +164,27 @@ fun AccountScreen(
                                 label = { Text(mode.label) }
                             )
                         }
+                    }
+                    if (themeMode == ThemeMode.CUSTOM) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Tło bazowe:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CustomBaseBg.entries.forEach { bg ->
+                                FilterChip(
+                                    selected = customBaseBg == bg,
+                                    onClick = { onCustomBaseBgChange(bg) },
+                                    label = { Text(bg.label) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Kolor wiodący:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        ColorSwatchRow(selectedLong = customPrimaryLong, onSelect = onCustomPrimaryChange)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Kolor akcentu:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        ColorSwatchRow(selectedLong = customSecondaryLong, onSelect = onCustomSecondaryChange)
                     }
                 }
             }
@@ -524,6 +563,30 @@ private fun LayoutEditorDialog(
             TextButton(onClick = onReset) { Text("Domyślne") }
         }
     )
+}
+
+@Composable
+private fun ColorSwatchRow(
+    selectedLong: Long,
+    onSelect: (Long) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AccentPalette.forEach { option ->
+            val isSelected = option.colorLong == selectedLong
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(Color(option.colorLong))
+                    .border(
+                        width = if (isSelected) 3.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                        shape = CircleShape
+                    )
+                    .clickable { onSelect(option.colorLong) }
+            )
+        }
+    }
 }
 
 @Composable

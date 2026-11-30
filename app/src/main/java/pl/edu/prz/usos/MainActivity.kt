@@ -44,10 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import pl.edu.prz.usos.data.local.AppModule
 import pl.edu.prz.usos.data.local.ModuleConfig
@@ -62,6 +64,7 @@ import pl.edu.prz.usos.ui.screens.GroupsScreen
 import pl.edu.prz.usos.ui.screens.MoreHubScreen
 import pl.edu.prz.usos.ui.screens.ScheduleScreen
 import pl.edu.prz.usos.ui.screens.TestsScreen
+import pl.edu.prz.usos.ui.theme.CustomBaseBg
 import pl.edu.prz.usos.ui.theme.ThemeMode
 import pl.edu.prz.usos.ui.theme.UsosPrzTheme
 import pl.edu.prz.usos.widget.ScheduleWidgetProvider
@@ -91,7 +94,25 @@ class MainActivity : ComponentActivity() {
                         .getOrDefault(ThemeMode.SYSTEM)
                 )
             }
-            UsosPrzTheme(themeMode = themeMode) {
+            var customBaseBg by remember {
+                val saved = themePrefs.getString("custom_bg", CustomBaseBg.DARK.name)
+                mutableStateOf(
+                    runCatching { CustomBaseBg.valueOf(saved ?: CustomBaseBg.DARK.name) }
+                        .getOrDefault(CustomBaseBg.DARK)
+                )
+            }
+            var customPrimaryLong by remember {
+                mutableLongStateOf(themePrefs.getLong("custom_primary", 0xFFD4A843))
+            }
+            var customSecondaryLong by remember {
+                mutableLongStateOf(themePrefs.getLong("custom_secondary", 0xFF26A69A))
+            }
+            UsosPrzTheme(
+                themeMode = themeMode,
+                customBaseBg = customBaseBg,
+                customPrimary = Color(customPrimaryLong),
+                customSecondary = Color(customSecondaryLong)
+            ) {
                 val schedule by viewModel.schedule.collectAsState()
                 val grades by viewModel.grades.collectAsState()
                 val tests by viewModel.tests.collectAsState()
@@ -208,6 +229,21 @@ class MainActivity : ComponentActivity() {
                                 onThemeModeChange = { newMode ->
                                     themeMode = newMode
                                     themePrefs.edit().putString("mode", newMode.name).apply()
+                                },
+                                customBaseBg = customBaseBg,
+                                onCustomBaseBgChange = { newBg ->
+                                    customBaseBg = newBg
+                                    themePrefs.edit().putString("custom_bg", newBg.name).apply()
+                                },
+                                customPrimaryLong = customPrimaryLong,
+                                onCustomPrimaryChange = { newColor ->
+                                    customPrimaryLong = newColor
+                                    themePrefs.edit().putLong("custom_primary", newColor).apply()
+                                },
+                                customSecondaryLong = customSecondaryLong,
+                                onCustomSecondaryChange = { newColor ->
+                                    customSecondaryLong = newColor
+                                    themePrefs.edit().putLong("custom_secondary", newColor).apply()
                                 },
                                 modulesConfig = modulesConfig,
                                 onSetModulePlacement = viewModel.settingsPrefs::setModulePlacement,

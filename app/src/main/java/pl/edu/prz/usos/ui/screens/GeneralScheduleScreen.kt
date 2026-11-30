@@ -1,6 +1,8 @@
 package pl.edu.prz.usos.ui.screens
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -64,13 +67,21 @@ import pl.edu.prz.usos.data.remote.PeiClassItem
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
 import pl.edu.prz.usos.data.remote.PeiGroupEntry
 import pl.edu.prz.usos.data.remote.PeiParsedIndex
+import pl.edu.prz.usos.data.remote.PeiViewType
 import pl.edu.prz.usos.ui.theme.PrzBlue
 import pl.edu.prz.usos.ui.theme.PrzGold
-import pl.edu.prz.usos.ui.theme.PrzGoldLight
 import pl.edu.prz.usos.ui.theme.PrzNavy
 import pl.edu.prz.usos.ui.theme.PrzTeal
 import java.time.DayOfWeek
 import java.time.LocalDate
+
+private enum class GeneralSourceMode(val label: String) {
+    WEII_GROUPS("Grupy (WEiI)"),
+    WEII_TEACHERS("Prowadzący (WEiI)"),
+    WEII_ROOMS("Sale (WEiI)"),
+    CUSTOM_FET("Własny link FET"),
+    FACULTIES("Wydziały PRz")
+}
 
 @Composable
 fun GeneralScheduleScreen(
@@ -81,6 +92,10 @@ fun GeneralScheduleScreen(
     val semesters = remember { PeiGeneralTimetableParser.availableSemesters() }
     val scope = rememberCoroutineScope()
 
+    var sourceMode by remember { mutableStateOf(GeneralSourceMode.WEII_GROUPS) }
+    var customFetUrl by remember {
+        mutableStateOf(prefs.getString("custom_fet_url", "") ?: "")
+    }
     var selectedSemester by remember {
         val savedCode = prefs.getString("semester_code", semesters.first().code)
         mutableStateOf(semesters.firstOrNull { it.code == savedCode } ?: semesters.first())
@@ -109,16 +124,46 @@ fun GeneralScheduleScreen(
     }
     var showGroupDialog by remember { mutableStateOf(false) }
 
-    fun loadSemester(forceRefresh: Boolean) {
+    fun loadFetSource(forceRefresh: Boolean) {
+        if (sourceMode == GeneralSourceMode.FACULTIES) return
+        val targetUrl: String
+        val cacheKey: String
+        when (sourceMode) {
+            GeneralSourceMode.WEII_GROUPS -> {
+                targetUrl = selectedSemester.urlFor(PeiViewType.SUBGROUPS)
+                cacheKey = "${selectedSemester.code}_subgroups"
+            }
+            GeneralSourceMode.WEII_TEACHERS -> {
+                targetUrl = selectedSemester.urlFor(PeiViewType.TEACHERS)
+                cacheKey = "${selectedSemester.code}_teachers"
+            }
+            GeneralSourceMode.WEII_ROOMS -> {
+                targetUrl = selectedSemester.urlFor(PeiViewType.ROOMS)
+                cacheKey = "${selectedSemester.code}_rooms"
+            }
+            GeneralSourceMode.CUSTOM_FET -> {
+                if (customFetUrl.isBlank()) {
+                    parsedIndex = null
+                    groupClasses = emptyList()
+                    errorMsg = null
+                    return
+                }
+                targetUrl = customFetUrl.trim()
+                cacheKey = "custom_${targetUrl.hashCode()}"
+            }
+            GeneralSourceMode.FACULTIES -> return
+        }
+
         scope.launch {
             isLoading = true
             errorMsg = null
             try {
-                val idx = PeiGeneralTimetableParser.fetchIndex(context, selectedSemester, forceRefresh)
+                val idx = PeiGeneralTimetableParser.fetchIndex(context, cacheKey, targetUrl, forceRefresh)
                 parsedIndex = idx
-                val savedTableId = prefs.getString("table_id", "table_127")
-                val group = idx.groups.firstOrNull { it.tableId == savedTableId }
-                    ?: idx.groups.firstOrNull()
+                val savedTableKey = "table_id_${sourceMode.name}"
+                val defaultTable = if (sourceMode == GeneralSourceMode.WEII_GROUPS) "table_127" else ""
+                val savedTableId = prefs.getString(savedTableKey, defaultTable)
+                val group = idx.groups.firstOrNull { it.tableId == savedTableId } ?: idx.groups.firstOrNull()
                 selectedGroup = group
                 groupClasses = if (group != null) {
                     withContext(Dispatchers.Default) {
@@ -135,9 +180,13 @@ fun GeneralScheduleScreen(
         }
     }
 
-    LaunchedEffect(selectedSemester) {
+    LaunchedEffect(selectedSemester, sourceMode) {
         prefs.edit().putString("semester_code", selectedSemester.code).apply()
-        loadSemester(forceRefresh = false)
+        if (sourceMode != GeneralSourceMode.FACULTIES &&
+            !(sourceMode == GeneralSourceMode.CUSTOM_FET && customFetUrl.isBlank())
+        ) {
+            loadFetSource(forceRefresh = false)
+        }
     }
 
     val dayClasses = remember(groupClasses, selectedDay, selectedWeek) {
@@ -155,47 +204,138 @@ fun GeneralScheduleScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Plan ogólny WEiI PRz",
+                        text = "Plan Ogólny PRz",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = parsedIndex?.title ?: selectedSemester.label,
+                        text = if (sourceMode == GeneralSourceMode.FACULTIES) {
+                            "Rozkłady wszystkich wydziałów PRz"
+                        } else {
+                            parsedIndex?.title ?: selectedSemester.label
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFBBDEFB),
+                        color = Color(0xFFD8E2F3),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = { loadSemester(forceRefresh = true) }, enabled = !isLoading) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Odśwież z pei.prz.edu.pl", tint = Color.White)
+                if (sourceMode != GeneralSourceMode.FACULTIES) {
+                    IconButton(onClick = { loadFetSource(forceRefresh = true) }, enabled = !isLoading) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Odśwież", tint = Color.White)
+                    }
                 }
             }
         }
 
         if (isLoading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = PrzBlue)
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
         }
 
-        // Semester selector
+        // Source / View selector
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(semesters) { sem ->
+            items(GeneralSourceMode.entries) { mode ->
                 FilterChip(
-                    selected = sem.code == selectedSemester.code,
-                    onClick = { selectedSemester = sem },
-                    label = { Text(sem.label) }
+                    selected = sourceMode == mode,
+                    onClick = { sourceMode = mode },
+                    label = { Text(mode.label) }
                 )
             }
         }
 
-        // Group picker card
+        if (sourceMode == GeneralSourceMode.FACULTIES) {
+            LazyColumn(
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(PeiGeneralTimetableParser.facultyLinks) { fac ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fac.url)))
+                            },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${fac.shortName} — ${fac.fullName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = fac.formatHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        if (sourceMode == GeneralSourceMode.CUSTOM_FET) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = customFetUrl,
+                    onValueChange = {
+                        customFetUrl = it
+                        prefs.edit().putString("custom_fet_url", it.trim()).apply()
+                    },
+                    label = { Text("Link HTML z FET (np. WMiFS / WEiI)") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                Button(
+                    onClick = { loadFetSource(forceRefresh = true) },
+                    enabled = customFetUrl.isNotBlank() && !isLoading
+                ) {
+                    Text("Pobierz")
+                }
+            }
+        } else {
+            // Semester selector for WEiI FET
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(semesters) { sem ->
+                    FilterChip(
+                        selected = sem.code == selectedSemester.code,
+                        onClick = { selectedSemester = sem },
+                        label = { Text(sem.label) }
+                    )
+                }
+            }
+        }
+
+        // Group / Teacher / Room picker card
+        val pickerPrefix = when (sourceMode) {
+            GeneralSourceMode.WEII_TEACHERS -> "Prowadzący"
+            GeneralSourceMode.WEII_ROOMS -> "Sala"
+            else -> "Grupa / Tabela"
+        }
         OutlinedCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
                 .clickable(enabled = parsedIndex != null) { showGroupDialog = true },
             shape = RoundedCornerShape(10.dp)
         ) {
@@ -208,7 +348,7 @@ fun GeneralScheduleScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = selectedGroup?.let { "Grupa: ${it.groupName}" } ?: "Wybierz grupę...",
+                        text = selectedGroup?.let { "$pickerPrefix: ${it.groupName}" } ?: "Wybierz pozycję...",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -223,7 +363,7 @@ fun GeneralScheduleScreen(
                         )
                     }
                 }
-                Icon(Icons.Default.ArrowDropDown, contentDescription = "Zmień grupę", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.ArrowDropDown, contentDescription = "Zmień", tint = MaterialTheme.colorScheme.primary)
             }
         }
 
@@ -232,7 +372,7 @@ fun GeneralScheduleScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -268,7 +408,7 @@ fun GeneralScheduleScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -305,9 +445,9 @@ fun GeneralScheduleScreen(
         if (errorMsg != null) {
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "${errorMsg}\nSprawdź połączenie z internetem lub wybierz inny semestr.",
+                    text = "$errorMsg\nSprawdź połączenie z internetem lub wybierz inne źródło/semestr.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFC62828)
+                    color = Color(0xFFE53935)
                 )
             }
         } else if (!isLoading && dayClasses.isEmpty()) {
@@ -315,7 +455,7 @@ fun GeneralScheduleScreen(
                 Text(
                     text = "Brak zajęć w tym dniu (Tydzień $selectedWeek).",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF607D8B)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else {
@@ -336,7 +476,7 @@ fun GeneralScheduleScreen(
             onDismiss = { showGroupDialog = false },
             onSelect = { group ->
                 selectedGroup = group
-                prefs.edit().putString("table_id", group.tableId).apply()
+                prefs.edit().putString("table_id_${sourceMode.name}", group.tableId).apply()
                 showGroupDialog = false
                 scope.launch {
                     groupClasses = withContext(Dispatchers.Default) {
@@ -411,20 +551,24 @@ private fun PeiClassCard(item: PeiClassItem) {
                     }
                     if (item.room.isNotBlank()) {
                         Spacer(Modifier.width(8.dp))
-                        Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF607D8B))
+                        Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(2.dp))
-                        Text(item.room, style = MaterialTheme.typography.bodySmall, color = Color(0xFF455A64))
+                        Text(item.room, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (item.studentsSet.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(item.studentsSet, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 if (item.teacher.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF78909C))
+                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = item.teacher,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF607D8B),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -454,13 +598,13 @@ private fun GroupPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Wybierz grupę") },
+        title = { Text("Wybierz pozycję") },
         text = {
             Column(modifier = Modifier.height(420.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Szukaj (np. F3T-L12, Informatyka)") },
+                    label = { Text("Szukaj (grupa / nazwisko / sala)") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -474,9 +618,9 @@ private fun GroupPickerDialog(
                                 .clickable { onSelect(group) }
                                 .padding(vertical = 8.dp)
                         ) {
-                            Text(group.groupName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PrzNavy)
+                            Text(group.groupName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             if (group.sectionTitle.isNotBlank()) {
-                                Text(group.sectionTitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF607D8B))
+                                Text(group.sectionTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         HorizontalDivider()

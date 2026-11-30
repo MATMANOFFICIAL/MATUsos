@@ -82,7 +82,7 @@ fun GroupsScreen(
         if (groups.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Brak zapisanych grup zajęciowych.\nZsynchronizuj USOS lub włącz Dane Demo PRz w zakładce Konto.",
+                    text = "Brak zapisanych grup zajęciowych.\nZsynchronizuj z USOS PRz w zakładce Konto.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp)

@@ -14,13 +14,26 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 
+enum class PeiViewType(val suffix: String, val label: String) {
+    SUBGROUPS("subgroups_days_horizontal.html", "Grupy"),
+    TEACHERS("teachers_days_horizontal.html", "Prowadzący"),
+    ROOMS("rooms_days_horizontal.html", "Sale")
+}
+
 data class PeiSemesterOption(
     val code: String,
     val label: String
 ) {
-    val url: String
-        get() = "https://pei.prz.edu.pl/as/${code}_subgroups_days_horizontal.html"
+    fun urlFor(viewType: PeiViewType): String =
+        "https://pei.prz.edu.pl/as/${code}_${viewType.suffix}"
 }
+
+data class FacultyScheduleLink(
+    val shortName: String,
+    val fullName: String,
+    val url: String,
+    val formatHint: String
+)
 
 data class PeiGroupEntry(
     val tableId: String,
@@ -68,16 +81,28 @@ object PeiGeneralTimetableParser {
         return candidates.distinctBy { it.code }
     }
 
+    val facultyLinks = listOf(
+        FacultyScheduleLink("WEiI", "Wydział Elektrotechniki i Informatyki", "https://weii.prz.edu.pl/studenci/rozklady-zajec", "FET HTML + wszystkie kierunki"),
+        FacultyScheduleLink("WMiFS", "Wydział Matematyki i Fizyki Stosowanej", "https://wmifs.prz.edu.pl/studenci/rozklady-zajec", "FET HTML / linki kierunków"),
+        FacultyScheduleLink("WZ", "Wydział Zarządzania", "https://wz.prz.edu.pl/studenci/rozklad-zajec", "FET PDF (grupy i tygodnie A/B)"),
+        FacultyScheduleLink("WBMiL", "Wydział Budowy Maszyn i Lotnictwa", "https://wbmil.prz.edu.pl/dla-studentow/rozklady-zajec", "PDF / XLSX / USOS"),
+        FacultyScheduleLink("WBIŚiA", "Wydział Budownictwa, Inż. Środowiska i Architektury", "https://wbisia.prz.edu.pl/studenci/rozklady-zajec", "PDF / XLSX / USOS"),
+        FacultyScheduleLink("WCh", "Wydział Chemiczny", "https://wch.prz.edu.pl/studenci/plan-zajec", "PDF / XLSX / USOS"),
+        FacultyScheduleLink("WMT", "Wydział Mechaniczno-Technologiczny (Stalowa Wola)", "https://wmt.prz.edu.pl/studenci/rozklad-zajec", "PDF / XLSX / USOS")
+    )
+
     suspend fun fetchIndex(
         context: Context,
-        semester: PeiSemesterOption,
+        cacheKey: String,
+        url: String,
         forceRefresh: Boolean = false
     ): PeiParsedIndex = withContext(Dispatchers.IO) {
-        val cacheFile = File(context.filesDir, "pei_cache_${semester.code}.html")
+        val safeKey = cacheKey.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val cacheFile = File(context.filesDir, "pei_cache_$safeKey.html")
         val html = if (!forceRefresh && cacheFile.exists() && cacheFile.length() > 1000L) {
             cacheFile.readText(Charsets.UTF_8)
         } else {
-            val downloaded = downloadHtml(semester.url)
+            val downloaded = downloadHtml(url)
             cacheFile.writeText(downloaded, Charsets.UTF_8)
             downloaded
         }
