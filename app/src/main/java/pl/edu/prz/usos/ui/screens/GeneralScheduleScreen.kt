@@ -63,11 +63,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.edu.prz.usos.data.local.PrzFaculty
 import pl.edu.prz.usos.data.remote.PeiClassItem
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
 import pl.edu.prz.usos.data.remote.PeiGroupEntry
 import pl.edu.prz.usos.data.remote.PeiParsedIndex
 import pl.edu.prz.usos.data.remote.PeiViewType
+import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
 import pl.edu.prz.usos.ui.theme.PrzBlue
 import pl.edu.prz.usos.ui.theme.PrzGold
 import pl.edu.prz.usos.ui.theme.PrzNavy
@@ -79,12 +81,14 @@ private enum class GeneralSourceMode(val label: String) {
     WEII_GROUPS("Grupy (WEiI)"),
     WEII_TEACHERS("Prowadzący (WEiI)"),
     WEII_ROOMS("Sale (WEiI)"),
+    WMIFS_FET("WMiFS (FET)"),
     CUSTOM_FET("Własny link FET"),
     FACULTIES("Wydziały PRz")
 }
 
 @Composable
 fun GeneralScheduleScreen(
+    selectedFaculty: PrzFaculty = PrzFaculty.WEII,
     onImportToSchedule: (groupName: String, classes: List<PeiClassItem>, currentWeekType: String) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
@@ -92,7 +96,15 @@ fun GeneralScheduleScreen(
     val semesters = remember { PeiGeneralTimetableParser.availableSemesters() }
     val scope = rememberCoroutineScope()
 
-    var sourceMode by remember { mutableStateOf(GeneralSourceMode.WEII_GROUPS) }
+    var sourceMode by remember(selectedFaculty) {
+        mutableStateOf(
+            when (selectedFaculty) {
+                PrzFaculty.WEII -> GeneralSourceMode.WEII_GROUPS
+                PrzFaculty.WMIFS -> GeneralSourceMode.WMIFS_FET
+                else -> GeneralSourceMode.FACULTIES
+            }
+        )
+    }
     var customFetUrl by remember {
         mutableStateOf(prefs.getString("custom_fet_url", "") ?: "")
     }
@@ -126,38 +138,43 @@ fun GeneralScheduleScreen(
 
     fun loadFetSource(forceRefresh: Boolean) {
         if (sourceMode == GeneralSourceMode.FACULTIES) return
-        val targetUrl: String
-        val cacheKey: String
-        when (sourceMode) {
-            GeneralSourceMode.WEII_GROUPS -> {
-                targetUrl = selectedSemester.urlFor(PeiViewType.SUBGROUPS)
-                cacheKey = "${selectedSemester.code}_subgroups"
-            }
-            GeneralSourceMode.WEII_TEACHERS -> {
-                targetUrl = selectedSemester.urlFor(PeiViewType.TEACHERS)
-                cacheKey = "${selectedSemester.code}_teachers"
-            }
-            GeneralSourceMode.WEII_ROOMS -> {
-                targetUrl = selectedSemester.urlFor(PeiViewType.ROOMS)
-                cacheKey = "${selectedSemester.code}_rooms"
-            }
-            GeneralSourceMode.CUSTOM_FET -> {
-                if (customFetUrl.isBlank()) {
-                    parsedIndex = null
-                    groupClasses = emptyList()
-                    errorMsg = null
-                    return
-                }
-                targetUrl = customFetUrl.trim()
-                cacheKey = "custom_${targetUrl.hashCode()}"
-            }
-            GeneralSourceMode.FACULTIES -> return
-        }
-
         scope.launch {
             isLoading = true
             errorMsg = null
             try {
+                val targetUrl: String
+                val cacheKey: String
+                when (sourceMode) {
+                    GeneralSourceMode.WEII_GROUPS -> {
+                        targetUrl = selectedSemester.urlFor(PeiViewType.SUBGROUPS)
+                        cacheKey = "${selectedSemester.code}_subgroups"
+                    }
+                    GeneralSourceMode.WEII_TEACHERS -> {
+                        targetUrl = selectedSemester.urlFor(PeiViewType.TEACHERS)
+                        cacheKey = "${selectedSemester.code}_teachers"
+                    }
+                    GeneralSourceMode.WEII_ROOMS -> {
+                        targetUrl = selectedSemester.urlFor(PeiViewType.ROOMS)
+                        cacheKey = "${selectedSemester.code}_rooms"
+                    }
+                    GeneralSourceMode.WMIFS_FET -> {
+                        targetUrl = PeiGeneralTimetableParser.discoverWmifsFetUrl()
+                        cacheKey = "wmifs_${targetUrl.hashCode()}"
+                    }
+                    GeneralSourceMode.CUSTOM_FET -> {
+                        if (customFetUrl.isBlank()) {
+                            parsedIndex = null
+                            groupClasses = emptyList()
+                            errorMsg = null
+                            isLoading = false
+                            return@launch
+                        }
+                        targetUrl = customFetUrl.trim()
+                        cacheKey = "custom_${targetUrl.hashCode()}"
+                    }
+                    GeneralSourceMode.FACULTIES -> return@launch
+                }
+
                 val idx = PeiGeneralTimetableParser.fetchIndex(context, cacheKey, targetUrl, forceRefresh)
                 parsedIndex = idx
                 val savedTableKey = "table_id_${sourceMode.name}"
@@ -194,7 +211,8 @@ fun GeneralScheduleScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Surface(color = PrzNavy, contentColor = Color.White, shadowElevation = 4.dp) {
+        val header = LocalAppHeaderColors.current
+        Surface(color = header.background, contentColor = header.content, shadowElevation = 4.dp) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -204,7 +222,7 @@ fun GeneralScheduleScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Plan Ogólny PRz",
+                        text = "Plan Ogólny PRz (${selectedFaculty.shortName})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -215,14 +233,14 @@ fun GeneralScheduleScreen(
                             parsedIndex?.title ?: selectedSemester.label
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFD8E2F3),
+                        color = header.subContent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (sourceMode != GeneralSourceMode.FACULTIES) {
                     IconButton(onClick = { loadFetSource(forceRefresh = true) }, enabled = !isLoading) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Odśwież", tint = Color.White)
+                        Icon(Icons.Default.Refresh, contentDescription = "Odśwież", tint = header.content)
                     }
                 }
             }
@@ -310,7 +328,7 @@ fun GeneralScheduleScreen(
                     Text("Pobierz")
                 }
             }
-        } else {
+        } else if (sourceMode != GeneralSourceMode.WMIFS_FET) {
             // Semester selector for WEiI FET
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),

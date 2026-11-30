@@ -67,8 +67,10 @@ import org.json.JSONObject
 import pl.edu.prz.usos.data.local.AppModule
 import pl.edu.prz.usos.data.local.ModuleConfig
 import pl.edu.prz.usos.data.local.ModulePlacement
+import pl.edu.prz.usos.data.local.PrzFaculty
 import pl.edu.prz.usos.data.remote.AuthPreferences
 import pl.edu.prz.usos.data.remote.UsosApiClient
+import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
 import pl.edu.prz.usos.ui.theme.PrzGold
 import pl.edu.prz.usos.ui.theme.PrzGoldLight
 import pl.edu.prz.usos.ui.theme.PrzNavy
@@ -78,6 +80,7 @@ import java.io.File
 fun MoreHubScreen(
     modulesConfig: List<ModuleConfig>,
     authPrefs: AuthPreferences,
+    selectedFaculty: PrzFaculty = PrzFaculty.WEII,
     onOpenCoreModule: (AppModule) -> Unit
 ) {
     val visibleTiles = remember(modulesConfig) {
@@ -86,7 +89,8 @@ fun MoreHubScreen(
     var activeApiTile by remember { mutableStateOf<AppModule?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Surface(color = PrzNavy, contentColor = Color.White, shadowElevation = 4.dp) {
+        val header = LocalAppHeaderColors.current
+        Surface(color = header.background, contentColor = header.content, shadowElevation = 4.dp) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                 Text(
                     text = "Więcej usług i kafelków",
@@ -94,9 +98,9 @@ fun MoreHubScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Kafelki i kolejność możesz dowolnie zmieniać w zakładce Konto",
+                    text = "Wydział: ${selectedFaculty.shortName} • układ zmienisz w zakładce Konto",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFD8E2F3)
+                    color = header.subContent
                 )
             }
         }
@@ -134,6 +138,7 @@ fun MoreHubScreen(
         MoreTileDetailDialog(
             tile = tile,
             authPrefs = authPrefs,
+            selectedFaculty = selectedFaculty,
             onDismiss = { activeApiTile = null }
         )
     }
@@ -186,6 +191,7 @@ private fun MoreTileCard(tile: AppModule, onClick: () -> Unit) {
 private fun MoreTileDetailDialog(
     tile: AppModule,
     authPrefs: AuthPreferences,
+    selectedFaculty: PrzFaculty,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -205,7 +211,7 @@ private fun MoreTileDetailDialog(
             isOfflineCache = false
             val cacheFile = File(context.filesDir, "tile_cache_${tile.id}.txt")
             try {
-                val params = buildParamsForTile(tile, query)
+                val params = buildParamsForTile(tile, query, selectedFaculty)
                 val raw = apiClient.fetchModuleJson(apiPath, params)
                 val formatted = formatUsosJson(raw)
                 withContext(Dispatchers.IO) { cacheFile.writeText(formatted) }
@@ -308,8 +314,8 @@ private fun tileIcon(tile: AppModule): ImageVector = when (tile) {
     else -> Icons.Default.CalendarToday
 }
 
-private fun buildParamsForTile(tile: AppModule, query: String): Map<String, String> = when (tile) {
-    AppModule.CALENDAR -> mapOf("faculty_id" to "W-EI")
+private fun buildParamsForTile(tile: AppModule, query: String, faculty: PrzFaculty): Map<String, String> = when (tile) {
+    AppModule.CALENDAR -> mapOf("faculty_id" to faculty.usosId)
     AppModule.COURSES -> mapOf("lang" to "pl", "name" to query.ifBlank { "Informatyka" })
     AppModule.PEOPLE -> mapOf("lang" to "pl", "query" to query.ifBlank { "Kowalski" })
     AppModule.BUILDINGS -> mapOf("fields" to "id|name|campus_name")

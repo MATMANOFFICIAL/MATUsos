@@ -56,11 +56,13 @@ import pl.edu.prz.usos.data.local.AppModule
 import pl.edu.prz.usos.data.local.ModuleConfig
 import pl.edu.prz.usos.data.local.ModulePlacement
 import pl.edu.prz.usos.data.local.NotificationSettings
+import pl.edu.prz.usos.data.local.PrzFaculty
 import pl.edu.prz.usos.data.local.SyncSettings
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.remote.AuthPreferences
 import pl.edu.prz.usos.ui.theme.AccentPalette
 import pl.edu.prz.usos.ui.theme.CustomBaseBg
+import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
 import pl.edu.prz.usos.ui.theme.PrzBlue
 import pl.edu.prz.usos.ui.theme.PrzGoldLight
 import pl.edu.prz.usos.ui.theme.PrzNavy
@@ -88,10 +90,15 @@ fun AccountScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     customBaseBg: CustomBaseBg,
     onCustomBaseBgChange: (CustomBaseBg) -> Unit,
+    customHeaderLong: Long,
+    onCustomHeaderChange: (Long) -> Unit,
     customPrimaryLong: Long,
     onCustomPrimaryChange: (Long) -> Unit,
     customSecondaryLong: Long,
     onCustomSecondaryChange: (Long) -> Unit,
+    onResetCustomColors: () -> Unit,
+    selectedFaculty: PrzFaculty,
+    onFacultyChange: (PrzFaculty) -> Unit,
     modulesConfig: List<ModuleConfig>,
     onSetModulePlacement: (AppModule, ModulePlacement) -> Unit,
     onMoveModule: (AppModule, Int) -> Unit,
@@ -113,21 +120,22 @@ fun AccountScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
     ) {
-        Surface(color = PrzNavy, contentColor = Color.White, shadowElevation = 4.dp) {
+        val header = LocalAppHeaderColors.current
+        Surface(color = header.background, contentColor = header.content, shadowElevation = 4.dp) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                 Text(
-                    text = "Konto PRz i kopia lokalna",
+                    text = "Konto PRz i ustawienia",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = if (syncInfo.studentName.isNotBlank()) {
-                        "${syncInfo.studentName} (${syncInfo.studentIndex}) • ${syncInfo.faculty}"
+                        "${syncInfo.studentName} (${syncInfo.studentIndex}) • ${selectedFaculty.shortName}"
                     } else {
-                        "Politechnika Rzeszowska • tryb offline-first"
+                        "${selectedFaculty.fullName} • tryb offline-first"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFBBDEFB)
+                    color = header.subContent
                 )
             }
         }
@@ -140,6 +148,40 @@ fun AccountScreen(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Faculty selector
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text(
+                        "Wydział Politechniki Rzeszowskiej",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        selectedFaculty.fullName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        PrzFaculty.entries.forEach { fac ->
+                            FilterChip(
+                                selected = selectedFaculty == fac,
+                                onClick = { onFacultyChange(fac) },
+                                label = { Text(fac.shortName) }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Theme selector
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -178,13 +220,21 @@ fun AccountScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text("Kolor wiodący:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Kolor paska górnego:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        ColorSwatchRow(selectedLong = customHeaderLong, onSelect = onCustomHeaderChange)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Kolor główny (przyciski, tytuły):", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(4.dp))
                         ColorSwatchRow(selectedLong = customPrimaryLong, onSelect = onCustomPrimaryChange)
                         Spacer(Modifier.height(8.dp))
-                        Text("Kolor akcentu:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Kolor akcentu (chipy, nawigacja, przełączniki):", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(4.dp))
                         ColorSwatchRow(selectedLong = customSecondaryLong, onSelect = onCustomSecondaryChange)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = onResetCustomColors, modifier = Modifier.fillMaxWidth()) {
+                            Text("Przywróć domyślne kolory")
+                        }
                     }
                 }
             }

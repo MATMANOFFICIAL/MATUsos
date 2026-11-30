@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.edu.prz.usos.data.model.CourseGroupItem
 import pl.edu.prz.usos.data.model.SyncInfo
+import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
 import pl.edu.prz.usos.ui.theme.PrzGold
 import pl.edu.prz.usos.ui.theme.PrzGoldLight
 import pl.edu.prz.usos.ui.theme.PrzNavy
@@ -59,7 +60,8 @@ fun GroupsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Surface(color = PrzNavy, contentColor = Color.White, shadowElevation = 4.dp) {
+        val header = LocalAppHeaderColors.current
+        Surface(color = header.background, contentColor = header.content, shadowElevation = 4.dp) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                 Text(
                     text = "Grupy zajęciowe",
@@ -68,12 +70,12 @@ fun GroupsScreen(
                 )
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(13.dp), tint = PrzGoldLight)
+                    Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(13.dp), tint = header.accent)
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = formatSyncLabel("Kopia lokalna", syncInfo.lastGroupsSync),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFD8E2F3)
+                        color = header.subContent
                     )
                 }
             }

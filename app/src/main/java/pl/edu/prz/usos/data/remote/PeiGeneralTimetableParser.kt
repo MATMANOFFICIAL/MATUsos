@@ -91,6 +91,17 @@ object PeiGeneralTimetableParser {
         FacultyScheduleLink("WMT", "Wydział Mechaniczno-Technologiczny (Stalowa Wola)", "https://wmt.prz.edu.pl/studenci/rozklad-zajec", "PDF / XLSX / USOS")
     )
 
+    suspend fun discoverWmifsFetUrl(): String = withContext(Dispatchers.IO) {
+        val fallback = "http://pbednarz.strony.prz.edu.pl/rozklad/zima2026/zima2026_subgroups_days_horizontal.html"
+        try {
+            val html = downloadHtml("https://wmifs.prz.edu.pl/studenci/rozklady-zajec")
+            val match = Regex("href=\"([^\"]*_subgroups_days_horizontal\\.html)\"", RegexOption.IGNORE_CASE).find(html)
+            match?.groupValues?.get(1)?.takeIf { it.startsWith("http") } ?: fallback
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
     suspend fun fetchIndex(
         context: Context,
         cacheKey: String,

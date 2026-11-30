@@ -5,6 +5,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class PrzFaculty(
+    val shortName: String,
+    val fullName: String,
+    val usosId: String,
+    val schedulePageUrl: String
+) {
+    WEII("WEiI", "Wydział Elektrotechniki i Informatyki", "W-EI", "https://weii.prz.edu.pl/studenci/rozklady-zajec"),
+    WMIFS("WMiFS", "Wydział Matematyki i Fizyki Stosowanej", "W-MiFS", "https://wmifs.prz.edu.pl/studenci/rozklady-zajec"),
+    WZ("WZ", "Wydział Zarządzania", "W-Z", "https://wz.prz.edu.pl/studenci/rozklad-zajec"),
+    WBMIL("WBMiL", "Wydział Budowy Maszyn i Lotnictwa", "W-BMiL", "https://wbmil.prz.edu.pl/dla-studentow/rozklady-zajec"),
+    WBISIA("WBIŚiA", "Wydział Budownictwa, Inż. Środowiska i Architektury", "W-BIŚiA", "https://wbisia.prz.edu.pl/studenci/rozklady-zajec"),
+    WCH("WCh", "Wydział Chemiczny", "W-Ch", "https://wch.prz.edu.pl/studenci/plan-zajec"),
+    WMT("WMT", "Wydział Mechaniczno-Technologiczny (Stalowa Wola)", "W-MT", "https://wmt.prz.edu.pl/studenci/rozklad-zajec")
+}
+
 enum class ModulePlacement(val label: String) {
     TAB("Zakładka"),
     TILE("Kafelek"),
@@ -73,6 +88,19 @@ class AppSettingsPreferences(context: Context) {
 
     private val _syncSettings = MutableStateFlow(loadSyncSettings())
     val syncSettings: StateFlow<SyncSettings> = _syncSettings.asStateFlow()
+
+    private val _faculty = MutableStateFlow(loadFaculty())
+    val faculty: StateFlow<PrzFaculty> = _faculty.asStateFlow()
+
+    private fun loadFaculty(): PrzFaculty {
+        val name = prefs.getString("selected_faculty", PrzFaculty.WEII.name)
+        return runCatching { PrzFaculty.valueOf(name ?: PrzFaculty.WEII.name) }.getOrDefault(PrzFaculty.WEII)
+    }
+
+    fun setFaculty(faculty: PrzFaculty) {
+        prefs.edit().putString("selected_faculty", faculty.name).apply()
+        _faculty.value = faculty
+    }
 
     private fun loadModulesConfig(): List<ModuleConfig> {
         val raw = prefs.getString("modules_order_v3", null)

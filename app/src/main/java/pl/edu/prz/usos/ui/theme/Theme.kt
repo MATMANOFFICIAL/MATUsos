@@ -5,6 +5,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
@@ -43,6 +45,7 @@ data class ThemeAccentOption(
 val AccentPalette = listOf(
     ThemeAccentOption("Złoty", 0xFFD4A843),
     ThemeAccentOption("Granat PRz", 0xFF0E1D3B),
+    ThemeAccentOption("Czarny", 0xFF000000),
     ThemeAccentOption("Błękit", 0xFF1E88E5),
     ThemeAccentOption("Szmaragd", 0xFF26A69A),
     ThemeAccentOption("Fiolet", 0xFF8E24AA),
@@ -50,6 +53,22 @@ val AccentPalette = listOf(
     ThemeAccentOption("Pomarańcz", 0xFFFB8C00),
     ThemeAccentOption("Róż", 0xFFD81B60)
 )
+
+data class AppHeaderColors(
+    val background: Color,
+    val content: Color,
+    val subContent: Color,
+    val accent: Color
+)
+
+val LocalAppHeaderColors = staticCompositionLocalOf {
+    AppHeaderColors(
+        background = PrzNavy,
+        content = Color.White,
+        subContent = Color(0xFFD8E2F3),
+        accent = PrzGoldLight
+    )
+}
 
 private val PrzLightColorScheme = lightColorScheme(
     primary = PrzNavy,
@@ -96,14 +115,14 @@ private val PrzAmoledColorScheme = darkColorScheme(
     onPrimaryContainer = PrzGoldLight,
     secondary = PrzGold,
     onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF141414),
+    secondaryContainer = Color(0xFF181818),
     onSecondaryContainer = Color(0xFFECF1FA),
     tertiary = PrzTeal,
     background = Color.Black,
     onBackground = Color(0xFFF5F7FA),
-    surface = Color(0xFF0C0C0C),
+    surface = Color(0xFF0B0B0B),
     onSurface = Color(0xFFF5F7FA),
-    surfaceVariant = Color(0xFF181818),
+    surfaceVariant = Color(0xFF161616),
     onSurfaceVariant = Color(0xFFB0B8C5),
     outline = Color(0xFF2C2C2C)
 )
@@ -112,6 +131,7 @@ private val PrzAmoledColorScheme = darkColorScheme(
 fun UsosPrzTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     customBaseBg: CustomBaseBg = CustomBaseBg.DARK,
+    customHeader: Color = PrzNavy,
     customPrimary: Color = PrzGoldLight,
     customSecondary: Color = PrzTeal,
     content: @Composable () -> Unit
@@ -125,30 +145,54 @@ fun UsosPrzTheme(
         ThemeMode.CUSTOM -> {
             val onPrimary = if (customPrimary.luminance() > 0.45f) Color(0xFF081124) else Color.White
             val onSecondary = if (customSecondary.luminance() > 0.45f) Color(0xFF081124) else Color.White
-            when (customBaseBg) {
-                CustomBaseBg.LIGHT -> PrzLightColorScheme.copy(
-                    primary = customPrimary,
-                    onPrimary = onPrimary,
-                    secondary = customSecondary,
-                    onSecondary = onSecondary
-                )
-                CustomBaseBg.DARK -> PrzDarkColorScheme.copy(
-                    primary = customPrimary,
-                    onPrimary = onPrimary,
-                    secondary = customSecondary,
-                    onSecondary = onSecondary
-                )
-                CustomBaseBg.AMOLED -> PrzAmoledColorScheme.copy(
-                    primary = customPrimary,
-                    onPrimary = onPrimary,
-                    secondary = customSecondary,
-                    onSecondary = onSecondary
-                )
+            val containerAlpha = if (customBaseBg == CustomBaseBg.LIGHT) 0.16f else 0.28f
+            val base = when (customBaseBg) {
+                CustomBaseBg.LIGHT -> PrzLightColorScheme
+                CustomBaseBg.DARK -> PrzDarkColorScheme
+                CustomBaseBg.AMOLED -> PrzAmoledColorScheme
             }
+            base.copy(
+                primary = customPrimary,
+                onPrimary = onPrimary,
+                primaryContainer = customSecondary.copy(alpha = containerAlpha),
+                onPrimaryContainer = customPrimary,
+                secondary = customSecondary,
+                onSecondary = onSecondary,
+                secondaryContainer = customSecondary.copy(alpha = containerAlpha),
+                onSecondaryContainer = if (customBaseBg == CustomBaseBg.LIGHT) Color(0xFF0E1D3B) else Color.White,
+                tertiary = customSecondary
+            )
         }
     }
-    MaterialTheme(
-        colorScheme = scheme,
-        content = content
-    )
+
+    val headerColors = when (themeMode) {
+        ThemeMode.AMOLED -> AppHeaderColors(
+            background = Color.Black,
+            content = Color.White,
+            subContent = Color(0xFFB0B8C5),
+            accent = PrzGoldLight
+        )
+        ThemeMode.CUSTOM -> {
+            val isLightHeader = customHeader.luminance() > 0.5f
+            AppHeaderColors(
+                background = customHeader,
+                content = if (isLightHeader) Color(0xFF0E1D3B) else Color.White,
+                subContent = if (isLightHeader) Color(0xFF3A4A65) else Color(0xFFD8E2F3),
+                accent = customSecondary
+            )
+        }
+        else -> AppHeaderColors(
+            background = PrzNavy,
+            content = Color.White,
+            subContent = Color(0xFFD8E2F3),
+            accent = PrzGoldLight
+        )
+    }
+
+    CompositionLocalProvider(LocalAppHeaderColors provides headerColors) {
+        MaterialTheme(
+            colorScheme = scheme,
+            content = content
+        )
+    }
 }

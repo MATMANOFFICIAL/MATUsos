@@ -101,6 +101,9 @@ class MainActivity : ComponentActivity() {
                         .getOrDefault(CustomBaseBg.DARK)
                 )
             }
+            var customHeaderLong by remember {
+                mutableLongStateOf(themePrefs.getLong("custom_header", 0xFF0E1D3B))
+            }
             var customPrimaryLong by remember {
                 mutableLongStateOf(themePrefs.getLong("custom_primary", 0xFFD4A843))
             }
@@ -110,6 +113,7 @@ class MainActivity : ComponentActivity() {
             UsosPrzTheme(
                 themeMode = themeMode,
                 customBaseBg = customBaseBg,
+                customHeader = Color(customHeaderLong),
                 customPrimary = Color(customPrimaryLong),
                 customSecondary = Color(customSecondaryLong)
             ) {
@@ -125,6 +129,7 @@ class MainActivity : ComponentActivity() {
                 val modulesConfig by viewModel.settingsPrefs.modulesConfig.collectAsState()
                 val notificationSettings by viewModel.settingsPrefs.notifications.collectAsState()
                 val syncSettings by viewModel.settingsPrefs.syncSettings.collectAsState()
+                val selectedFaculty by viewModel.settingsPrefs.faculty.collectAsState()
 
                 val visibleTabs = remember(modulesConfig) {
                     modulesConfig
@@ -184,6 +189,7 @@ class MainActivity : ComponentActivity() {
                                 onDeleteEvent = viewModel::deleteScheduleEvent
                             )
                             AppModule.GENERAL -> GeneralScheduleScreen(
+                                selectedFaculty = selectedFaculty,
                                 onImportToSchedule = viewModel::importFromPeiGeneral
                             )
                             AppModule.GROUPS -> GroupsScreen(
@@ -204,6 +210,7 @@ class MainActivity : ComponentActivity() {
                             AppModule.MORE -> MoreHubScreen(
                                 modulesConfig = modulesConfig,
                                 authPrefs = viewModel.authPrefs,
+                                selectedFaculty = selectedFaculty,
                                 onOpenCoreModule = { target -> activeModule = target }
                             )
                             AppModule.ACCOUNT -> AccountScreen(
@@ -235,6 +242,11 @@ class MainActivity : ComponentActivity() {
                                     customBaseBg = newBg
                                     themePrefs.edit().putString("custom_bg", newBg.name).apply()
                                 },
+                                customHeaderLong = customHeaderLong,
+                                onCustomHeaderChange = { newColor ->
+                                    customHeaderLong = newColor
+                                    themePrefs.edit().putLong("custom_header", newColor).apply()
+                                },
                                 customPrimaryLong = customPrimaryLong,
                                 onCustomPrimaryChange = { newColor ->
                                     customPrimaryLong = newColor
@@ -245,6 +257,20 @@ class MainActivity : ComponentActivity() {
                                     customSecondaryLong = newColor
                                     themePrefs.edit().putLong("custom_secondary", newColor).apply()
                                 },
+                                onResetCustomColors = {
+                                    customBaseBg = CustomBaseBg.DARK
+                                    customHeaderLong = 0xFF0E1D3B
+                                    customPrimaryLong = 0xFFD4A843
+                                    customSecondaryLong = 0xFF26A69A
+                                    themePrefs.edit()
+                                        .putString("custom_bg", CustomBaseBg.DARK.name)
+                                        .putLong("custom_header", 0xFF0E1D3B)
+                                        .putLong("custom_primary", 0xFFD4A843)
+                                        .putLong("custom_secondary", 0xFF26A69A)
+                                        .apply()
+                                },
+                                selectedFaculty = selectedFaculty,
+                                onFacultyChange = viewModel.settingsPrefs::setFaculty,
                                 modulesConfig = modulesConfig,
                                 onSetModulePlacement = viewModel.settingsPrefs::setModulePlacement,
                                 onMoveModule = viewModel.settingsPrefs::moveModule,

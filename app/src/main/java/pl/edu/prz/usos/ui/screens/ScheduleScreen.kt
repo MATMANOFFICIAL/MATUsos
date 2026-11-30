@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.SyncInfo
+import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
 import pl.edu.prz.usos.ui.theme.PrzBlue
 import pl.edu.prz.usos.ui.theme.PrzGold
 import pl.edu.prz.usos.ui.theme.PrzGoldLight
@@ -99,8 +100,8 @@ fun ScheduleScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
-                containerColor = PrzNavy,
-                contentColor = Color.White
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Dodaj zajęcia")
             }
@@ -111,10 +112,10 @@ fun ScheduleScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Top bar with local cache status & week navigation
+            val header = LocalAppHeaderColors.current
             Surface(
-                color = PrzNavy,
-                contentColor = Color.White,
+                color = header.background,
+                contentColor = header.content,
                 shadowElevation = 4.dp
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -134,26 +135,26 @@ fun ScheduleScreen(
                                     Icons.Default.CloudOff,
                                     contentDescription = null,
                                     modifier = Modifier.size(13.dp),
-                                    tint = PrzGoldLight
+                                    tint = header.accent
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = formatSyncLabel("Kopia lokalna", syncInfo.lastScheduleSync),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFD8E2F3)
+                                    color = header.subContent
                                 )
                             }
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { onShiftDate(-7) }) {
-                                Icon(Icons.Default.ChevronLeft, contentDescription = "Poprzedni tydzień", tint = Color.White)
+                                Icon(Icons.Default.ChevronLeft, contentDescription = "Poprzedni tydzień", tint = header.content)
                             }
                             IconButton(onClick = { onSelectDate(LocalDate.now()) }) {
-                                Icon(Icons.Default.Today, contentDescription = "Dziś", tint = Color.White)
+                                Icon(Icons.Default.Today, contentDescription = "Dziś", tint = header.content)
                             }
                             IconButton(onClick = { onShiftDate(7) }) {
-                                Icon(Icons.Default.ChevronRight, contentDescription = "Następny tydzień", tint = Color.White)
+                                Icon(Icons.Default.ChevronRight, contentDescription = "Następny tydzień", tint = header.content)
                             }
                         }
                     }
