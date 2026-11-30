@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MATUsos</string>
+    <string name="widget_name">MATUsos — Plan zajęć</string>
+    <string name="widget_description">Plan zajęć z lokalnej bazy danych z przewijaniem dowolnej liczby dni w przód i w tył.</string>
+</resources>

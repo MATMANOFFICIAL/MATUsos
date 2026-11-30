@@ -1,0 +1,291 @@
+package pl.edu.prz.usos
+
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Class
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Grade
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Payment
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Poll
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import pl.edu.prz.usos.data.local.AppModule
+import pl.edu.prz.usos.data.local.ModuleConfig
+import pl.edu.prz.usos.data.local.ModulePlacement
+import pl.edu.prz.usos.notifications.NotificationHelper
+import pl.edu.prz.usos.notifications.UsosSyncWorker
+import pl.edu.prz.usos.ui.UsosViewModel
+import pl.edu.prz.usos.ui.screens.AccountScreen
+import pl.edu.prz.usos.ui.screens.GeneralScheduleScreen
+import pl.edu.prz.usos.ui.screens.GradesScreen
+import pl.edu.prz.usos.ui.screens.GroupsScreen
+import pl.edu.prz.usos.ui.screens.MoreHubScreen
+import pl.edu.prz.usos.ui.screens.ScheduleScreen
+import pl.edu.prz.usos.ui.screens.TestsScreen
+import pl.edu.prz.usos.ui.theme.ThemeMode
+import pl.edu.prz.usos.ui.theme.UsosPrzTheme
+import pl.edu.prz.usos.widget.ScheduleWidgetProvider
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: UsosViewModel by viewModels()
+
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIntent(intent)
+        NotificationHelper.ensureChannels(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !NotificationHelper.hasPermission(this)) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        setContent {
+            val themePrefs = remember { getSharedPreferences("matusos_theme", Context.MODE_PRIVATE) }
+            var themeMode by remember {
+                val saved = themePrefs.getString("mode", ThemeMode.SYSTEM.name)
+                mutableStateOf(
+                    runCatching { ThemeMode.valueOf(saved ?: ThemeMode.SYSTEM.name) }
+                        .getOrDefault(ThemeMode.SYSTEM)
+                )
+            }
+            UsosPrzTheme(themeMode = themeMode) {
+                val schedule by viewModel.schedule.collectAsState()
+                val grades by viewModel.grades.collectAsState()
+                val tests by viewModel.tests.collectAsState()
+                val groups by viewModel.groups.collectAsState()
+                val syncInfo by viewModel.syncInfo.collectAsState()
+                val selectedDate by viewModel.selectedDate.collectAsState()
+                val isSyncing by viewModel.isSyncing.collectAsState()
+                val statusMessage by viewModel.statusMessage.collectAsState()
+
+                val modulesConfig by viewModel.settingsPrefs.modulesConfig.collectAsState()
+                val notificationSettings by viewModel.settingsPrefs.notifications.collectAsState()
+                val syncSettings by viewModel.settingsPrefs.syncSettings.collectAsState()
+
+                val visibleTabs = remember(modulesConfig) {
+                    modulesConfig
+                        .filter { it.placement == ModulePlacement.TAB }
+                        .map { it.module }
+                }
+                var activeModule by remember { mutableStateOf(visibleTabs.firstOrNull() ?: AppModule.ACCOUNT) }
+                LaunchedEffect(visibleTabs) {
+                    if (activeModule !in visibleTabs && modulesConfig.none { it.module == activeModule && it.placement == ModulePlacement.TILE }) {
+                        activeModule = visibleTabs.firstOrNull() ?: AppModule.ACCOUNT
+                    }
+                }
+
+                val snackbarHostState = remember { SnackbarHostState() }
+                LaunchedEffect(statusMessage) {
+                    statusMessage?.let { msg ->
+                        snackbarHostState.showSnackbar(msg)
+                        viewModel.clearStatus()
+                    }
+                }
+
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    bottomBar = {
+                        NavigationBar {
+                            visibleTabs.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = activeModule == tab,
+                                    onClick = { activeModule = tab },
+                                    icon = { Icon(moduleIcon(tab), contentDescription = tab.label) },
+                                    alwaysShowLabel = visibleTabs.size <= 5,
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        when (activeModule) {
+                            AppModule.PLAN -> ScheduleScreen(
+                                selectedDate = selectedDate,
+                                allEvents = schedule,
+                                syncInfo = syncInfo,
+                                onSelectDate = viewModel::selectDate,
+                                onShiftDate = viewModel::shiftDate,
+                                onAddManualClass = viewModel::addManualClass,
+                                onDeleteEvent = viewModel::deleteScheduleEvent
+                            )
+                            AppModule.GENERAL -> GeneralScheduleScreen(
+                                onImportToSchedule = viewModel::importFromPeiGeneral
+                            )
+                            AppModule.GROUPS -> GroupsScreen(
+                                groups = groups,
+                                syncInfo = syncInfo
+                            )
+                            AppModule.GRADES -> GradesScreen(
+                                grades = grades,
+                                syncInfo = syncInfo
+                            )
+                            AppModule.TESTS -> TestsScreen(
+                                tests = tests,
+                                syncInfo = syncInfo,
+                                onAddManualTest = viewModel::addManualTest,
+                                onToggleCompleted = viewModel::toggleTestCompleted,
+                                onDeleteTest = viewModel::deleteTest
+                            )
+                            AppModule.MORE -> MoreHubScreen(
+                                modulesConfig = modulesConfig,
+                                authPrefs = viewModel.authPrefs,
+                                onOpenCoreModule = { target -> activeModule = target }
+                            )
+                            AppModule.ACCOUNT -> AccountScreen(
+                                authPrefs = viewModel.authPrefs,
+                                syncInfo = syncInfo,
+                                scheduleCount = schedule.size,
+                                gradesCount = grades.size,
+                                testsCount = tests.size,
+                                isSyncing = isSyncing,
+                                onStartOAuth = {
+                                    viewModel.startOAuth { authUrl ->
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+                                    }
+                                },
+                                onSyncUsos = viewModel::syncAllFromUsos,
+                                onLogoutUsos = viewModel::logoutUsos,
+                                onSyncIcal = viewModel::syncFromIcal,
+                                onOpenGeneralSchedule = { activeModule = AppModule.GENERAL },
+                                onRefreshWidgets = { ScheduleWidgetProvider.refreshAllWidgets(this@MainActivity) },
+                                onPinWidget = { pinScheduleWidget() },
+                                onClearCache = viewModel::clearLocalCache,
+                                themeMode = themeMode,
+                                onThemeModeChange = { newMode ->
+                                    themeMode = newMode
+                                    themePrefs.edit().putString("mode", newMode.name).apply()
+                                },
+                                modulesConfig = modulesConfig,
+                                onSetModulePlacement = viewModel.settingsPrefs::setModulePlacement,
+                                onMoveModule = viewModel.settingsPrefs::moveModule,
+                                onResetModules = viewModel.settingsPrefs::resetModulesDefault,
+                                notificationSettings = notificationSettings,
+                                onUpdateNotification = viewModel.settingsPrefs::updateNotification,
+                                syncSettings = syncSettings,
+                                onUpdateSyncSettings = viewModel::updateSyncSettings,
+                                onCheckNotificationsNow = {
+                                    UsosSyncWorker.runNow(this@MainActivity)
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Sprawdzanie statusu USOS i zmian w tle...",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                            else -> MoreHubScreen(
+                                modulesConfig = listOf(ModuleConfig(activeModule, ModulePlacement.TILE)),
+                                authPrefs = viewModel.authPrefs,
+                                onOpenCoreModule = { target -> activeModule = target }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.autoSyncOnResume()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun pinScheduleWidget() {
+        val manager = AppWidgetManager.getInstance(this)
+        val provider = ComponentName(this, ScheduleWidgetProvider::class.java)
+        if (manager.isRequestPinAppWidgetSupported) {
+            manager.requestPinAppWidget(provider, null, null)
+        } else {
+            Toast.makeText(
+                this,
+                "Twój launcher nie wspiera automatycznego przypinania — dodaj widżet ręcznie z listy widżetów.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "usosprz" && data.host == "oauth") {
+            viewModel.handleOAuthCallback(data)
+        }
+    }
+}
+
+private fun moduleIcon(mod: AppModule) = when (mod) {
+    AppModule.PLAN -> Icons.Default.CalendarMonth
+    AppModule.GENERAL -> Icons.Default.Groups
+    AppModule.GROUPS -> Icons.Default.Class
+    AppModule.GRADES -> Icons.Default.Grade
+    AppModule.TESTS -> Icons.AutoMirrored.Filled.Assignment
+    AppModule.MORE -> Icons.Default.Apps
+    AppModule.ACCOUNT -> Icons.Default.Settings
+    AppModule.CALENDAR -> Icons.Default.CalendarToday
+    AppModule.PAYMENTS -> Icons.Default.Payment
+    AppModule.SURVEYS -> Icons.Default.Poll
+    AppModule.NEWS -> Icons.Default.Newspaper
+    AppModule.COURSES -> Icons.Default.Book
+    AppModule.PEOPLE -> Icons.Default.People
+    AppModule.BUILDINGS -> Icons.Default.Apartment
+    AppModule.PROGRAMS -> Icons.Default.School
+    AppModule.THESES -> Icons.Default.AccountBalance
+    AppModule.MAILING -> Icons.Default.Email
+}

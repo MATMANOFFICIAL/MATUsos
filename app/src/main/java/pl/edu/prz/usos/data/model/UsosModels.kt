@@ -1,0 +1,70 @@
+package pl.edu.prz.usos.data.model
+
+data class ScheduleEvent(
+    val id: String,
+    val courseId: String,
+    val courseName: String,
+    val classType: String,
+    val dateYmd: String,
+    val startTime: String,
+    val endTime: String,
+    val room: String,
+    val building: String,
+    val lecturer: String,
+    val groupNumber: String,
+    val source: String,
+    val updatedAt: Long
+)
+
+data class GradeItem(
+    val id: String,
+    val courseId: String,
+    val courseName: String,
+    val termId: String,
+    val termName: String,
+    val classType: String,
+    val valueSymbol: String,
+    val valueDescription: String,
+    val ects: Double,
+    val examSession: Int,
+    val dateModified: String,
+    val comment: String,
+    val updatedAt: Long
+)
+
+data class TestItem(
+    val id: String,
+    val nodeId: String,
+    val courseId: String,
+    val courseName: String,
+    val title: String,
+    val type: String,
+    val points: Double?,
+    val maxPoints: Double?,
+    val grade: String?,
+    val dateYmd: String,
+    val description: String,
+    val isCompleted: Boolean,
+    val updatedAt: Long
+)
+
+data class CourseGroupItem(
+    val id: String,
+    val courseId: String,
+    val courseName: String,
+    val termId: String,
+    val classType: String,
+    val groupNumber: String,
+    val lecturers: String,
+    val updatedAt: Long
+)
+
+data class SyncInfo(
+    val lastScheduleSync: Long = 0L,
+    val lastGradesSync: Long = 0L,
+    val lastTestsSync: Long = 0L,
+    val lastGroupsSync: Long = 0L,
+    val studentName: String = "",
+    val studentIndex: String = "",
+    val faculty: String = "Politechnika Rzeszowska"
+)
