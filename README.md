@@ -57,3 +57,9 @@ cd MATUsos
 ```
 
 Gotowy plik APK pojawi się w `app/build/outputs/apk/debug/app-debug.apk`.
+
+---
+
+## AI Disclaimer
+
+Aplikacja została zrobiona w dużej części przez modele AI przede wszystkim dla osobistego użytku autora. Używaj wedle uznania.
