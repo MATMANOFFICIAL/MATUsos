@@ -13,6 +13,7 @@ import pl.edu.prz.usos.data.model.GradeItem
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.model.TestItem
+import pl.edu.prz.usos.wear.WearSyncBridge
 import pl.edu.prz.usos.widget.ScheduleWidgetProvider
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -63,24 +64,28 @@ class UsosRepository(private val context: Context) {
         db.setMeta("last_schedule_sync", System.currentTimeMillis().toString())
         reloadFromLocalDb()
         ScheduleWidgetProvider.refreshAllWidgets(context)
+        WearSyncBridge.pushAllToWatch(context)
     }
 
     suspend fun upsertScheduleEvent(event: ScheduleEvent) = withContext(Dispatchers.IO) {
         db.upsertScheduleEvent(event)
         reloadFromLocalDb()
         ScheduleWidgetProvider.refreshAllWidgets(context)
+        WearSyncBridge.pushAllToWatch(context)
     }
 
     suspend fun deleteScheduleEvent(id: String) = withContext(Dispatchers.IO) {
         db.deleteScheduleEvent(id)
         reloadFromLocalDb()
         ScheduleWidgetProvider.refreshAllWidgets(context)
+        WearSyncBridge.pushAllToWatch(context)
     }
 
     suspend fun saveGrades(items: List<GradeItem>) = withContext(Dispatchers.IO) {
         db.replaceAllGrades(items)
         db.setMeta("last_grades_sync", System.currentTimeMillis().toString())
         reloadFromLocalDb()
+        WearSyncBridge.pushAllToWatch(context)
     }
 
     suspend fun saveSyncedTests(items: List<TestItem>) = withContext(Dispatchers.IO) {
@@ -128,6 +133,7 @@ class UsosRepository(private val context: Context) {
         db.setMeta("last_schedule_sync", System.currentTimeMillis().toString())
         reloadFromLocalDb()
         ScheduleWidgetProvider.refreshAllWidgets(context)
+        WearSyncBridge.pushAllToWatch(context)
     }
 
     fun exportJsonBackup(): String {

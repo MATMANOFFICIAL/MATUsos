@@ -67,6 +67,7 @@ import pl.edu.prz.usos.ui.screens.TestsScreen
 import pl.edu.prz.usos.ui.theme.CustomBaseBg
 import pl.edu.prz.usos.ui.theme.ThemeMode
 import pl.edu.prz.usos.ui.theme.UsosPrzTheme
+import pl.edu.prz.usos.wear.WearSyncBridge
 import pl.edu.prz.usos.widget.ScheduleWidgetProvider
 
 class MainActivity : ComponentActivity() {
@@ -236,26 +237,31 @@ class MainActivity : ComponentActivity() {
                                 onThemeModeChange = { newMode ->
                                     themeMode = newMode
                                     themePrefs.edit().putString("mode", newMode.name).apply()
+                                    WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customBaseBg = customBaseBg,
                                 onCustomBaseBgChange = { newBg ->
                                     customBaseBg = newBg
                                     themePrefs.edit().putString("custom_bg", newBg.name).apply()
+                                    WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customHeaderLong = customHeaderLong,
                                 onCustomHeaderChange = { newColor ->
                                     customHeaderLong = newColor
                                     themePrefs.edit().putLong("custom_header", newColor).apply()
+                                    WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customPrimaryLong = customPrimaryLong,
                                 onCustomPrimaryChange = { newColor ->
                                     customPrimaryLong = newColor
                                     themePrefs.edit().putLong("custom_primary", newColor).apply()
+                                    WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customSecondaryLong = customSecondaryLong,
                                 onCustomSecondaryChange = { newColor ->
                                     customSecondaryLong = newColor
                                     themePrefs.edit().putLong("custom_secondary", newColor).apply()
+                                    WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 onResetCustomColors = {
                                     customBaseBg = CustomBaseBg.DARK
@@ -268,6 +274,7 @@ class MainActivity : ComponentActivity() {
                                         .putLong("custom_primary", 0xFFD4A843)
                                         .putLong("custom_secondary", 0xFF26A69A)
                                         .apply()
+                                    WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 selectedFaculty = selectedFaculty,
                                 onFacultyChange = viewModel.settingsPrefs::setFaculty,

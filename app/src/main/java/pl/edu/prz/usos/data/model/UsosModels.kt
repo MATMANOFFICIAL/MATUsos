@@ -1,5 +1,9 @@
 package pl.edu.prz.usos.data.model
 
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
 data class ScheduleEvent(
     val id: String,
     val courseId: String,
@@ -14,7 +18,20 @@ data class ScheduleEvent(
     val groupNumber: String,
     val source: String,
     val updatedAt: Long
-)
+) {
+    fun isOngoingNow(): Boolean {
+        val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        if (dateYmd != today) return false
+        return try {
+            val now = LocalTime.now()
+            val start = LocalTime.parse(startTime)
+            val end = LocalTime.parse(endTime)
+            !now.isBefore(start) && now.isBefore(end)
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
 
 data class GradeItem(
     val id: String,

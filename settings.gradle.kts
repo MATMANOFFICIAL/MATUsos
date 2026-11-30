@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "UsosPRz"
-include(":app")
+include(":app", ":wear")

@@ -55,6 +55,12 @@ private class ScheduleRemoteViewsFactory(
         if (position !in items.indices) return views
 
         val event = items[position]
+        val isOngoing = event.isOngoingNow()
+        views.setInt(
+            R.id.widget_item_root,
+            "setBackgroundResource",
+            if (isOngoing) R.drawable.widget_item_ongoing_bg else R.drawable.widget_item_bg
+        )
         views.setTextViewText(R.id.tv_item_start, event.startTime)
         views.setTextViewText(R.id.tv_item_end, event.endTime)
         views.setTextViewText(R.id.tv_item_name, event.courseName)

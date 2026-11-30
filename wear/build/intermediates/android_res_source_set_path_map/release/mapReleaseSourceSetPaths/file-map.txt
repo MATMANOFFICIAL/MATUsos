@@ -1,0 +1,9 @@
+pl.edu.prz.usos.wear-pngs-0 /home/matman/usos-prz/wear/build/generated/res/pngs/release
+pl.edu.prz.usos.wear-updated_navigation_xml-1 /home/matman/usos-prz/wear/build/generated/updated_navigation_xml/release
+pl.edu.prz.usos.wear-packageReleaseResources-2 /home/matman/usos-prz/wear/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+pl.edu.prz.usos.wear-packageReleaseResources-3 /home/matman/usos-prz/wear/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+pl.edu.prz.usos.wear-merged-not-compiled-resources-4 /home/matman/usos-prz/wear/build/intermediates/merged-not-compiled-resources/release
+pl.edu.prz.usos.wear-release-5 /home/matman/usos-prz/wear/build/intermediates/merged_res/release/mergeReleaseResources
+pl.edu.prz.usos.wear-main-6 /home/matman/usos-prz/wear/src/main/res
+pl.edu.prz.usos.wear-release-7 /home/matman/usos-prz/wear/src/release/res
+gradleHome-0 /home/matman/.gradle

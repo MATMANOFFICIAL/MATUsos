@@ -4,6 +4,8 @@
     <color name="widget_stroke">#D0D8E6</color>
     <color name="widget_item_bg">#FFFFFF</color>
     <color name="widget_item_stroke">#E1E7F0</color>
+    <color name="widget_item_ongoing_bg">#FFF8E6</color>
+    <color name="widget_item_ongoing_stroke">#D4A843</color>
     <color name="widget_header_bg">#0E1D3B</color>
     <color name="widget_header_sub">#F0D070</color>
     <color name="widget_text_primary">#0E1D3B</color>

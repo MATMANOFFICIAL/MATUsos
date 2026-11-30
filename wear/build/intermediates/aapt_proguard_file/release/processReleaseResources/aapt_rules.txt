@@ -1,0 +1,7 @@
+-keep class androidx.core.app.CoreComponentFactory { <init>(); }
+-keep class androidx.profileinstaller.ProfileInstallReceiver { <init>(); }
+-keep class androidx.startup.InitializationProvider { <init>(); }
+-keep class com.google.android.gms.common.api.GoogleApiActivity { <init>(); }
+-keep class pl.edu.prz.usos.wear.MainActivity { <init>(); }
+-keep class pl.edu.prz.usos.wear.data.WearDataListenerService { <init>(); }
+-keep class pl.edu.prz.usos.wear.tile.ScheduleTileService { <init>(); }
