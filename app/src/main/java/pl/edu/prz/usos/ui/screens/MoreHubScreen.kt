@@ -156,7 +156,7 @@ private fun MoreTileCard(tile: AppModule, onClick: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Surface(
-                color = PrzNavy,
+                color = MaterialTheme.colorScheme.primary,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.size(40.dp)
             ) {
@@ -164,7 +164,7 @@ private fun MoreTileCard(tile: AppModule, onClick: () -> Unit) {
                     Icon(
                         imageVector = tileIcon(tile),
                         contentDescription = null,
-                        tint = PrzGoldLight,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                 }

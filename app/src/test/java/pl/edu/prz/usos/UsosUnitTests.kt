@@ -3,10 +3,13 @@ package pl.edu.prz.usos
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.edu.prz.usos.data.remote.FacultyResourceKind
+import pl.edu.prz.usos.data.remote.FacultyScheduleScraper
 import pl.edu.prz.usos.data.remote.IcalParser
 import pl.edu.prz.usos.data.remote.OAuth1Signer
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
 import pl.edu.prz.usos.widget.ScheduleWidgetProvider
+import java.net.URL
 
 class UsosUnitTests {
 
@@ -113,5 +116,22 @@ class UsosUnitTests {
         )
         assertTrue(semesterEvents.isNotEmpty())
         assertTrue(semesterEvents.all { it.dateYmd in "2026-11-16".."2027-02-28" })
+    }
+
+    @Test
+    fun facultyScraper_extractsPdfDocXlsAndUsosLinks() {
+        val html = """
+            <a href="/fcp/abc/i_mp-di.pdf">I MP-DI</a>
+            <a href="/fcp/xyz/zbp.docx">I ZBP ZL</a>
+            <a href="/fcp/qwe/plan.xls">Inżynieria w medycynie</a>
+            <a href="https://usos.prz.edu.pl/kontroler.php?_action=katalog2/przedmioty/pokazPlanGrupyPrzedmiotow2&amp;grupa_kod=CH0-DI-01">CH1-DI</a>
+        """.trimIndent()
+        val items = FacultyScheduleScraper.parseLinks(html, URL("https://wbmil.prz.edu.pl/dla-studentow/rozklady-zajec"), "Stacjonarne")
+        assertEquals(4, items.size)
+        assertEquals(FacultyResourceKind.PDF, items[0].kind)
+        assertEquals("https://wbmil.prz.edu.pl/fcp/abc/i_mp-di.pdf", items[0].url)
+        assertEquals(FacultyResourceKind.DOC, items[1].kind)
+        assertEquals(FacultyResourceKind.XLS, items[2].kind)
+        assertEquals(FacultyResourceKind.USOS, items[3].kind)
     }
 }

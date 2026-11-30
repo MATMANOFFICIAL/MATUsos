@@ -3,6 +3,8 @@ package pl.edu.prz.usos.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +24,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -60,10 +63,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.edu.prz.usos.data.local.PrzFaculty
+import pl.edu.prz.usos.data.remote.FacultyResourceItem
+import pl.edu.prz.usos.data.remote.FacultyResourceKind
+import pl.edu.prz.usos.data.remote.FacultyScheduleScraper
 import pl.edu.prz.usos.data.remote.PeiClassItem
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
 import pl.edu.prz.usos.data.remote.PeiGroupEntry
@@ -72,18 +79,54 @@ import pl.edu.prz.usos.data.remote.PeiViewType
 import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
 import pl.edu.prz.usos.ui.theme.PrzBlue
 import pl.edu.prz.usos.ui.theme.PrzGold
-import pl.edu.prz.usos.ui.theme.PrzNavy
 import pl.edu.prz.usos.ui.theme.PrzTeal
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-private enum class GeneralSourceMode(val label: String) {
-    WEII_GROUPS("Grupy (WEiI)"),
-    WEII_TEACHERS("Prowadzący (WEiI)"),
-    WEII_ROOMS("Sale (WEiI)"),
+private enum class GeneralSourceMode(
+    val label: String,
+    val scraperPages: List<Pair<String, String>>? = null,
+    val directWebUrl: String? = null
+) {
+    WEII_GROUPS("WEiI Stacj."),
+    WEII_TEACHERS("WEiI Prow."),
+    WEII_ROOMS("WEiI Sale"),
+    WEII_NIESTAC(
+        "WEiI Niestacj.",
+        scraperPages = listOf("Niestacjonarne" to "https://weii.prz.edu.pl/studenci/rozklady-zajec/studia-nies")
+    ),
     WMIFS_FET("WMiFS (FET)"),
-    CUSTOM_FET("Własny link FET"),
-    FACULTIES("Wydziały PRz")
+    WMIFS_FILES(
+        "WMiFS (Pliki)",
+        scraperPages = listOf("WMiFS" to "https://wmifs.prz.edu.pl/studenci/rozklady-zajec")
+    ),
+    WZ_FILES(
+        "WZ (PDF/DOC)",
+        scraperPages = listOf(
+            "Stacjonarne" to "https://wz.prz.edu.pl/studenci/rozklad-zajec/studia-stacjonarne",
+            "Niestacjonarne" to "https://wz.prz.edu.pl/studenci/rozklad-zajec/studia-niestacjonarne"
+        )
+    ),
+    WBMIL_FILES(
+        "WBMiL (PDF/XLS)",
+        scraperPages = listOf(
+            "Stacjonarne" to "https://wbmil.prz.edu.pl/dla-studentow/rozklady-zajec/studia-stacjonarne",
+            "Niestacjonarne" to "https://wbmil.prz.edu.pl/dla-studentow/rozklady-zajec/studia-niestacjonarne"
+        )
+    ),
+    WCH_USOS(
+        "WCh (USOS)",
+        scraperPages = listOf(
+            "Semestr zimowy" to "https://wch.prz.edu.pl/studenci/plan-zajec/semestr-zimowy",
+            "Semestr letni" to "https://wch.prz.edu.pl/studenci/plan-zajec/semestr-letni"
+        )
+    ),
+    WMT_FILES(
+        "WMT (PDF)",
+        scraperPages = listOf("WMT Stalowa Wola" to "https://wmt.prz.edu.pl/studenci/rozklad-zajec")
+    ),
+    WBISIA_WEB("WBIŚiA (Strona)", directWebUrl = "https://wbisia.prz.edu.pl/studenci/rozklady-zajec"),
+    CUSTOM_FET("Własny FET")
 }
 
 @Composable
@@ -101,13 +144,16 @@ fun GeneralScheduleScreen(
             when (selectedFaculty) {
                 PrzFaculty.WEII -> GeneralSourceMode.WEII_GROUPS
                 PrzFaculty.WMIFS -> GeneralSourceMode.WMIFS_FET
-                else -> GeneralSourceMode.FACULTIES
+                PrzFaculty.WZ -> GeneralSourceMode.WZ_FILES
+                PrzFaculty.WBMIL -> GeneralSourceMode.WBMIL_FILES
+                PrzFaculty.WBISIA -> GeneralSourceMode.WBISIA_WEB
+                PrzFaculty.WCH -> GeneralSourceMode.WCH_USOS
+                PrzFaculty.WMT -> GeneralSourceMode.WMT_FILES
             }
         )
     }
-    var customFetUrl by remember {
-        mutableStateOf(prefs.getString("custom_fet_url", "") ?: "")
-    }
+
+    var customFetUrl by remember { mutableStateOf(prefs.getString("custom_fet_url", "") ?: "") }
     var selectedSemester by remember {
         val savedCode = prefs.getString("semester_code", semesters.first().code)
         mutableStateOf(semesters.firstOrNull { it.code == savedCode } ?: semesters.first())
@@ -115,13 +161,17 @@ fun GeneralScheduleScreen(
     var parsedIndex by remember { mutableStateOf<PeiParsedIndex?>(null) }
     var selectedGroup by remember { mutableStateOf<PeiGroupEntry?>(null) }
     var groupClasses by remember { mutableStateOf<List<PeiClassItem>>(emptyList()) }
+
+    var scrapedItems by remember { mutableStateOf<List<FacultyResourceItem>>(emptyList()) }
+    var activeResourcePreview by remember { mutableStateOf<FacultyResourceItem?>(null) }
+    var scraperSearch by remember { mutableStateOf("") }
+    var scraperSection by remember { mutableStateOf("Wszystkie") }
+
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     var selectedWeek by remember { mutableStateOf("A") }
-    var currentWeekType by remember {
-        mutableStateOf(prefs.getString("current_week_type", "A") ?: "A")
-    }
+    var currentWeekType by remember { mutableStateOf(prefs.getString("current_week_type", "A") ?: "A") }
     var selectedDay by remember {
         val dow = LocalDate.now().dayOfWeek
         val idx = when (dow) {
@@ -136,8 +186,30 @@ fun GeneralScheduleScreen(
     }
     var showGroupDialog by remember { mutableStateOf(false) }
 
-    fun loadFetSource(forceRefresh: Boolean) {
-        if (sourceMode == GeneralSourceMode.FACULTIES) return
+    fun loadSource(forceRefresh: Boolean) {
+        if (sourceMode.directWebUrl != null) return
+        val pages = sourceMode.scraperPages
+        if (pages != null) {
+            scope.launch {
+                isLoading = true
+                errorMsg = null
+                activeResourcePreview = null
+                scraperSection = "Wszystkie"
+                try {
+                    scrapedItems = FacultyScheduleScraper.fetchResources(pages)
+                    if (scrapedItems.isEmpty()) {
+                        errorMsg = "Nie znaleziono plików ani linków na stronie wydziału."
+                    }
+                } catch (e: Exception) {
+                    errorMsg = e.message ?: "Błąd pobierania strony wydziału"
+                    scrapedItems = emptyList()
+                } finally {
+                    isLoading = false
+                }
+            }
+            return
+        }
+
         scope.launch {
             isLoading = true
             errorMsg = null
@@ -172,7 +244,7 @@ fun GeneralScheduleScreen(
                         targetUrl = customFetUrl.trim()
                         cacheKey = "custom_${targetUrl.hashCode()}"
                     }
-                    GeneralSourceMode.FACULTIES -> return@launch
+                    else -> return@launch
                 }
 
                 val idx = PeiGeneralTimetableParser.fetchIndex(context, cacheKey, targetUrl, forceRefresh)
@@ -199,10 +271,10 @@ fun GeneralScheduleScreen(
 
     LaunchedEffect(selectedSemester, sourceMode) {
         prefs.edit().putString("semester_code", selectedSemester.code).apply()
-        if (sourceMode != GeneralSourceMode.FACULTIES &&
+        if (sourceMode.directWebUrl == null &&
             !(sourceMode == GeneralSourceMode.CUSTOM_FET && customFetUrl.isBlank())
         ) {
-            loadFetSource(forceRefresh = false)
+            loadSource(forceRefresh = false)
         }
     }
 
@@ -222,15 +294,15 @@ fun GeneralScheduleScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Plan Ogólny PRz (${selectedFaculty.shortName})",
+                        text = "Plan Ogólny PRz",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (sourceMode == GeneralSourceMode.FACULTIES) {
-                            "Rozkłady wszystkich wydziałów PRz"
-                        } else {
-                            parsedIndex?.title ?: selectedSemester.label
+                        text = when {
+                            sourceMode.directWebUrl != null -> sourceMode.label
+                            sourceMode.scraperPages != null -> "${sourceMode.label} (${scrapedItems.size} pozycji)"
+                            else -> parsedIndex?.title ?: selectedSemester.label
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = header.subContent,
@@ -238,9 +310,15 @@ fun GeneralScheduleScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (sourceMode != GeneralSourceMode.FACULTIES) {
-                    IconButton(onClick = { loadFetSource(forceRefresh = true) }, enabled = !isLoading) {
+                if (sourceMode.directWebUrl == null) {
+                    IconButton(onClick = { loadSource(forceRefresh = true) }, enabled = !isLoading) {
                         Icon(Icons.Default.Refresh, contentDescription = "Odśwież", tint = header.content)
+                    }
+                } else {
+                    IconButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceMode.directWebUrl)))
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Otwórz", tint = header.content)
                     }
                 }
             }
@@ -250,7 +328,7 @@ fun GeneralScheduleScreen(
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
         }
 
-        // Source / View selector
+        // Source / Faculty selector
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -258,50 +336,47 @@ fun GeneralScheduleScreen(
             items(GeneralSourceMode.entries) { mode ->
                 FilterChip(
                     selected = sourceMode == mode,
-                    onClick = { sourceMode = mode },
+                    onClick = {
+                        activeResourcePreview = null
+                        sourceMode = mode
+                    },
                     label = { Text(mode.label) }
                 )
             }
         }
 
-        if (sourceMode == GeneralSourceMode.FACULTIES) {
-            LazyColumn(
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(PeiGeneralTimetableParser.facultyLinks) { fac ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fac.url)))
-                            },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${fac.shortName} — ${fac.fullName}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = fac.formatHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
+        val directWeb = sourceMode.directWebUrl
+        if (directWeb != null) {
+            FacultyWebViewer(url = directWeb)
+            return
+        }
+
+        if (sourceMode.scraperPages != null) {
+            val preview = activeResourcePreview
+            if (preview != null) {
+                val viewerUrl = when (preview.kind) {
+                    FacultyResourceKind.PDF, FacultyResourceKind.DOC, FacultyResourceKind.XLS ->
+                        "https://docs.google.com/gview?embedded=true&url=${Uri.encode(preview.url.substringBefore('#'))}"
+                    else -> preview.url
                 }
+                FacultyWebViewer(
+                    url = viewerUrl,
+                    externalUrl = preview.url,
+                    onBackToList = { activeResourcePreview = null }
+                )
+                return
             }
+
+            ScrapedFacultyList(
+                items = scrapedItems,
+                searchQuery = scraperSearch,
+                onSearchChange = { scraperSearch = it },
+                selectedSection = scraperSection,
+                onSectionChange = { scraperSection = it },
+                errorMsg = errorMsg,
+                isLoading = isLoading,
+                onOpenItem = { item -> activeResourcePreview = item }
+            )
             return
         }
 
@@ -322,14 +397,13 @@ fun GeneralScheduleScreen(
                     singleLine = true
                 )
                 Button(
-                    onClick = { loadFetSource(forceRefresh = true) },
+                    onClick = { loadSource(forceRefresh = true) },
                     enabled = customFetUrl.isNotBlank() && !isLoading
                 ) {
                     Text("Pobierz")
                 }
             }
         } else if (sourceMode != GeneralSourceMode.WMIFS_FET) {
-            // Semester selector for WEiI FET
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -344,7 +418,6 @@ fun GeneralScheduleScreen(
             }
         }
 
-        // Group / Teacher / Room picker card
         val pickerPrefix = when (sourceMode) {
             GeneralSourceMode.WEII_TEACHERS -> "Prowadzący"
             GeneralSourceMode.WEII_ROOMS -> "Sala"
@@ -385,7 +458,6 @@ fun GeneralScheduleScreen(
             }
         }
 
-        // Current week A/B + Import to local schedule
         if (selectedGroup != null && groupClasses.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -422,7 +494,6 @@ fun GeneralScheduleScreen(
             }
         }
 
-        // Week A/B + Day selector
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -500,6 +571,174 @@ fun GeneralScheduleScreen(
                     groupClasses = withContext(Dispatchers.Default) {
                         PeiGeneralTimetableParser.parseGroupTable(parsedIndex!!.rawHtml, group.tableId)
                     }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ScrapedFacultyList(
+    items: List<FacultyResourceItem>,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    selectedSection: String,
+    onSectionChange: (String) -> Unit,
+    errorMsg: String?,
+    isLoading: Boolean,
+    onOpenItem: (FacultyResourceItem) -> Unit
+) {
+    val sections = remember(items) {
+        listOf("Wszystkie") + items.map { it.section }.distinct()
+    }
+    val filtered = remember(items, searchQuery, selectedSection) {
+        items.filter { item ->
+            val matchSec = selectedSection == "Wszystkie" || item.section == selectedSection
+            val matchQuery = searchQuery.isBlank() ||
+                item.title.contains(searchQuery, ignoreCase = true) ||
+                item.section.contains(searchQuery, ignoreCase = true)
+            matchSec && matchQuery
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            label = { Text("Szukaj grupy / kierunku...") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+        )
+        if (sections.size > 2) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(sections) { sec ->
+                    FilterChip(
+                        selected = selectedSection == sec,
+                        onClick = { onSectionChange(sec) },
+                        label = { Text(sec) }
+                    )
+                }
+            }
+        }
+        if (errorMsg != null) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(errorMsg, color = Color(0xFFE53935), style = MaterialTheme.typography.bodyMedium)
+            }
+        } else if (!isLoading && filtered.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Brak pasujących planów.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(filtered, key = { it.url }) { item ->
+                    val badgeColor = when (item.kind) {
+                        FacultyResourceKind.PDF -> Color(0xFFE53935)
+                        FacultyResourceKind.USOS -> PrzBlue
+                        FacultyResourceKind.XLS -> PrzTeal
+                        FacultyResourceKind.DOC -> PrzGold
+                        FacultyResourceKind.WEB -> MaterialTheme.colorScheme.primary
+                    }
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenItem(item) },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = badgeColor.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = item.kind.badge,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = badgeColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(item.section, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FacultyWebViewer(
+    url: String,
+    externalUrl: String = url,
+    onBackToList: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = {
+                if (onBackToList != null) onBackToList()
+                else webViewRef?.let { if (it.canGoBack()) it.goBack() }
+            }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (onBackToList != null) "Lista planów" else "Wstecz")
+            }
+            TextButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)))
+            }) {
+                Text("Otwórz / Pobierz")
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+        }
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, urlStr: String?): Boolean {
+                            if (urlStr != null && urlStr.lowercase().endsWith(".pdf")) {
+                                val viewerUrl = "https://docs.google.com/gview?embedded=true&url=${Uri.encode(urlStr)}"
+                                view?.loadUrl(viewerUrl)
+                                return true
+                            }
+                            return false
+                        }
+                    }
+                    loadUrl(url)
+                    webViewRef = this
+                }
+            },
+            update = { view ->
+                if (view.tag != url) {
+                    view.tag = url
+                    view.loadUrl(url)
                 }
             }
         )
