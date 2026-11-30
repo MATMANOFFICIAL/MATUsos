@@ -1,9 +1,0 @@
-pl.edu.prz.usos.wear
-drawable ic_launcher_background
-drawable ic_launcher_foreground_inset
-drawable ic_matusos_logo
-drawable tile_preview
-mipmap ic_launcher
-string app_name
-string tile_description
-string tile_label

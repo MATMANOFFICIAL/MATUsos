@@ -1,4 +1,0 @@
-#Mon Nov 30 14:58:17 CET 2026
-base.0=/home/matman/usos-prz/wear/build/intermediates/dex/release/minifyReleaseWithR8/classes.dex
-renamed.0=classes.dex
-path.0=classes.dex
