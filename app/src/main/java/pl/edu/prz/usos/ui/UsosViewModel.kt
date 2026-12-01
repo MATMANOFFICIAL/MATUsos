@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import pl.edu.prz.usos.data.local.AppSettingsPreferences
 import pl.edu.prz.usos.data.local.SyncSettings
 import pl.edu.prz.usos.data.local.UsosRepository
+import pl.edu.prz.usos.data.model.CourseGroupItem
+import pl.edu.prz.usos.data.model.GroupDetails
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.TestItem
 import pl.edu.prz.usos.data.remote.AuthPreferences
@@ -47,6 +49,72 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _groupDetails = MutableStateFlow<GroupDetails?>(null)
+    val groupDetails: StateFlow<GroupDetails?> = _groupDetails.asStateFlow()
+
+    private val _isLoadingGroupDetails = MutableStateFlow(false)
+    val isLoadingGroupDetails: StateFlow<Boolean> = _isLoadingGroupDetails.asStateFlow()
+
+    fun loadGroupDetails(group: CourseGroupItem) {
+        viewModelScope.launch {
+            val localMatches = schedule.value.filter { ev ->
+                val sameCourse = ev.courseName.equals(group.courseName, ignoreCase = true) ||
+                    (group.courseId.isNotBlank() && ev.courseId == group.courseId)
+                val sameGroup = group.groupNumber.isBlank() ||
+                    ev.groupNumber.isBlank() ||
+                    ev.groupNumber == group.groupNumber
+                val sameType = group.classType.isBlank() ||
+                    ev.classType.isBlank() ||
+                    ev.classType.equals(group.classType, ignoreCase = true)
+                sameCourse && sameGroup && sameType
+            }.sortedWith(compareBy({ it.dateYmd }, { it.startTime }))
+
+            val baseLecturers = group.lecturers
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+
+            _groupDetails.value = GroupDetails(
+                courseUnitId = group.courseId,
+                groupNumber = group.groupNumber,
+                lecturers = baseLecturers,
+                participants = emptyList(),
+                description = "",
+                upcomingClasses = localMatches,
+                note = if (!authPrefs.isLoggedIn) "Zaloguj się przez USOS OAuth, aby pobrać listę uczestników." else null
+            )
+
+            if (!authPrefs.isLoggedIn || group.courseId.isBlank() || group.groupNumber.isBlank()) {
+                return@launch
+            }
+
+            _isLoadingGroupDetails.value = true
+            try {
+                val remote = apiClient.fetchGroupDetails(group.courseId, group.groupNumber)
+                val mergedClasses = if (remote.upcomingClasses.isNotEmpty()) {
+                    remote.upcomingClasses
+                } else {
+                    localMatches
+                }
+                _groupDetails.value = remote.copy(
+                    lecturers = remote.lecturers.ifEmpty { baseLecturers },
+                    upcomingClasses = mergedClasses
+                )
+            } catch (e: Exception) {
+                _groupDetails.value = _groupDetails.value?.copy(
+                    note = "Nie udało się pobrać szczegółów z USOS: ${e.message}"
+                )
+            } finally {
+                _isLoadingGroupDetails.value = false
+            }
+        }
+    }
+
+    fun clearGroupDetails() {
+        _groupDetails.value = null
+        _isLoadingGroupDetails.value = false
+    }
 
     fun selectDate(date: LocalDate) {
         _selectedDate.value = date
@@ -234,8 +302,13 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun syncAllFromUsosInternal() {
         val syncCfg = settingsPrefs.syncSettings.value
-        val profile = apiClient.fetchUserProfile()
-        repository.saveUserProfile(profile.fullName, profile.studentNumber, "Politechnika Rzeszowska")
+        val errors = mutableListOf<String>()
+
+        runCatching { apiClient.fetchUserProfile() }
+            .onSuccess { profile ->
+                repository.saveUserProfile(profile.fullName, profile.studentNumber, "Politechnika Rzeszowska")
+            }
+            .onFailure { e -> errors.add("profil: ${e.message}") }
 
         var schedCount = 0
         var gradesCount = 0
@@ -243,31 +316,43 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         var groupsCount = 0
 
         if (syncCfg.syncSchedule) {
-            val sched = apiClient.fetchSchedule(daysBack = 7, daysForward = 49)
-            repository.saveSchedule("usos_api", sched)
-            schedCount = sched.size
+            runCatching { apiClient.fetchSchedule(daysBack = 7, daysForward = 49) }
+                .onSuccess { sched ->
+                    repository.saveSchedule("usos_api", sched)
+                    schedCount = sched.size
+                }
+                .onFailure { e -> errors.add("plan: ${e.message}") }
         }
         if (syncCfg.syncGrades) {
-            val fetchedGrades = apiClient.fetchGrades()
-            repository.saveGrades(fetchedGrades)
-            gradesCount = fetchedGrades.size
+            runCatching { apiClient.fetchGrades() }
+                .onSuccess { fetchedGrades ->
+                    repository.saveGrades(fetchedGrades)
+                    gradesCount = fetchedGrades.size
+                }
+                .onFailure { e -> errors.add("oceny: ${e.message}") }
         }
         if (syncCfg.syncTests) {
-            val fetchedTests = runCatching { apiClient.fetchTests() }.getOrDefault(emptyList())
-            if (fetchedTests.isNotEmpty()) {
-                repository.saveSyncedTests(fetchedTests)
-                testsCount = fetchedTests.size
-            }
+            runCatching { apiClient.fetchTests() }
+                .onSuccess { fetchedTests ->
+                    repository.saveSyncedTests(fetchedTests)
+                    testsCount = fetchedTests.size
+                }
+                .onFailure { e -> errors.add("sprawdziany: ${e.message}") }
         }
         if (syncCfg.syncGroups) {
-            val fetchedGroups = runCatching { apiClient.fetchGroups() }.getOrDefault(emptyList())
-            if (fetchedGroups.isNotEmpty()) {
-                repository.saveGroups(fetchedGroups)
-                groupsCount = fetchedGroups.size
-            }
+            runCatching { apiClient.fetchGroups() }
+                .onSuccess { fetchedGroups ->
+                    repository.saveGroups(fetchedGroups)
+                    groupsCount = fetchedGroups.size
+                }
+                .onFailure { e -> errors.add("grupy: ${e.message}") }
         }
 
-        _statusMessage.value = "Zsynchronizowano z USOS PRz: $schedCount zajęć, $gradesCount ocen, $testsCount sprawdzianów, $groupsCount grup."
+        _statusMessage.value = if (errors.isEmpty()) {
+            "Zsynchronizowano z USOS PRz: $schedCount zajęć, $gradesCount ocen, $testsCount sprawdzianów, $groupsCount grup."
+        } else {
+            "Częściowa synchronizacja ($schedCount zajęć, $gradesCount ocen, $testsCount sprawdzianów, $groupsCount grup). Błędy: ${errors.joinToString(" | ")}"
+        }
     }
 
     fun syncFromIcal(url: String) {

@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
                 val selectedDate by viewModel.selectedDate.collectAsState()
                 val isSyncing by viewModel.isSyncing.collectAsState()
                 val statusMessage by viewModel.statusMessage.collectAsState()
+                val groupDetails by viewModel.groupDetails.collectAsState()
+                val isLoadingGroupDetails by viewModel.isLoadingGroupDetails.collectAsState()
 
                 val modulesConfig by viewModel.settingsPrefs.modulesConfig.collectAsState()
                 val notificationSettings by viewModel.settingsPrefs.notifications.collectAsState()
@@ -195,7 +197,11 @@ class MainActivity : ComponentActivity() {
                             )
                             AppModule.GROUPS -> GroupsScreen(
                                 groups = groups,
-                                syncInfo = syncInfo
+                                syncInfo = syncInfo,
+                                groupDetails = groupDetails,
+                                isLoadingDetails = isLoadingGroupDetails,
+                                onSelectGroup = viewModel::loadGroupDetails,
+                                onDismissDetails = viewModel::clearGroupDetails
                             )
                             AppModule.GRADES -> GradesScreen(
                                 grades = grades,
@@ -205,7 +211,6 @@ class MainActivity : ComponentActivity() {
                                 tests = tests,
                                 syncInfo = syncInfo,
                                 onAddManualTest = viewModel::addManualTest,
-                                onToggleCompleted = viewModel::toggleTestCompleted,
                                 onDeleteTest = viewModel::deleteTest
                             )
                             AppModule.MORE -> MoreHubScreen(

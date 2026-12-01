@@ -1,6 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -15,6 +24,11 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val consumerKey = localProps.getProperty("usos.consumer.key", "")
+        val consumerSecret = localProps.getProperty("usos.consumer.secret", "")
+        buildConfigField("String", "DEFAULT_USOS_CONSUMER_KEY", "\"$consumerKey\"")
+        buildConfigField("String", "DEFAULT_USOS_CONSUMER_SECRET", "\"$consumerSecret\"")
     }
 
     buildFeatures {

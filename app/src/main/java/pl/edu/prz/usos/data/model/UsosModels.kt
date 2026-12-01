@@ -77,6 +77,28 @@ data class CourseGroupItem(
     val updatedAt: Long
 )
 
+data class GroupDetails(
+    val courseUnitId: String,
+    val groupNumber: String,
+    val lecturers: List<String>,
+    val participants: List<String>,
+    val description: String,
+    val upcomingClasses: List<ScheduleEvent>,
+    val note: String? = null
+)
+
+fun termSortKey(termId: String): Int {
+    val yearMatch = Regex("""(\d{4})""").find(termId)
+    val year = yearMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    val upper = termId.uppercase()
+    val season = when {
+        upper.endsWith("L") || upper.contains("-L") -> 2
+        upper.endsWith("Z") || upper.contains("-Z") -> 1
+        else -> 0
+    }
+    return year * 10 + season
+}
+
 data class SyncInfo(
     val lastScheduleSync: Long = 0L,
     val lastGradesSync: Long = 0L,

@@ -2,6 +2,7 @@ package pl.edu.prz.usos.data.remote
 
 import android.content.Context
 import android.content.SharedPreferences
+import pl.edu.prz.usos.BuildConfig
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -72,14 +73,16 @@ class AuthPreferences(context: Context) {
 
     var baseUrl: String
         get() = prefs.getString("base_url", DEFAULT_PRZ_USOS_API) ?: DEFAULT_PRZ_USOS_API
-        set(value) = prefs.edit().putString("base_url", value.trimEnd('/')).apply()
+        set(value) = prefs.edit().putString("base_url", value.trim().trimEnd('/')).apply()
 
     var consumerKey: String
-        get() = prefs.getString("consumer_key", "") ?: ""
+        get() = prefs.getString("consumer_key", null)?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.DEFAULT_USOS_CONSUMER_KEY
         set(value) = prefs.edit().putString("consumer_key", value.trim()).apply()
 
     var consumerSecret: String
-        get() = prefs.getString("consumer_secret", "") ?: ""
+        get() = prefs.getString("consumer_secret", null)?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.DEFAULT_USOS_CONSUMER_SECRET
         set(value) = prefs.edit().putString("consumer_secret", value.trim()).apply()
 
     var requestToken: String

@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import pl.edu.prz.usos.BuildConfig
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +115,9 @@ fun AccountScreen(
     var consumerKey by remember { mutableStateOf(authPrefs.consumerKey) }
     var consumerSecret by remember { mutableStateOf(authPrefs.consumerSecret) }
     var icalUrl by remember { mutableStateOf(authPrefs.icalUrl) }
+    val hasBundledKeys = BuildConfig.DEFAULT_USOS_CONSUMER_KEY.isNotBlank() &&
+        BuildConfig.DEFAULT_USOS_CONSUMER_SECRET.isNotBlank()
+    var showAdvancedApiKeys by remember { mutableStateOf(!hasBundledKeys) }
     var showLayoutEditor by remember { mutableStateOf(false) }
 
     Column(
@@ -291,40 +296,57 @@ fun AccountScreen(
                 ) {
                     Text("Oficjalne USOS API (Politechnika Rzeszowska)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Wpisz klucze z usosapps.prz.edu.pl/developers/api/, aby pobierać plan, oceny i sprawdziany prosto do kopii lokalnej.",
+                        if (hasBundledKeys) {
+                            "Połącz swoje konto studenckie przez logowanie USOS PRz, aby pobierać plan, oceny i sprawdziany do kopii lokalnej."
+                        } else {
+                            "Wpisz klucze z usosapps.prz.edu.pl/developers/api/, aby pobierać plan, oceny i sprawdziany prosto do kopii lokalnej."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF546E7A)
                     )
-                    OutlinedTextField(
-                        value = baseUrl,
-                        onValueChange = {
-                            baseUrl = it
-                            authPrefs.baseUrl = it
-                        },
-                        label = { Text("Adres USOS API") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = consumerKey,
-                        onValueChange = {
-                            consumerKey = it
-                            authPrefs.consumerKey = it
-                        },
-                        label = { Text("Consumer Key") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = consumerSecret,
-                        onValueChange = {
-                            consumerSecret = it
-                            authPrefs.consumerSecret = it
-                        },
-                        label = { Text("Consumer Secret") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
+                    if (showAdvancedApiKeys) {
+                        OutlinedTextField(
+                            value = baseUrl,
+                            onValueChange = {
+                                baseUrl = it
+                                authPrefs.baseUrl = it
+                            },
+                            label = { Text("Adres USOS API") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = consumerKey,
+                            onValueChange = {
+                                consumerKey = it
+                                authPrefs.consumerKey = it
+                            },
+                            label = { Text("Consumer Key") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = consumerSecret,
+                            onValueChange = {
+                                consumerSecret = it
+                                authPrefs.consumerSecret = it
+                            },
+                            label = { Text("Consumer Secret") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                    if (hasBundledKeys) {
+                        TextButton(
+                            onClick = { showAdvancedApiKeys = !showAdvancedApiKeys },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(
+                                if (showAdvancedApiKeys) "Ukryj własne klucze API" else "Użyj własnych kluczy API (opcjonalnie)",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!authPrefs.isLoggedIn) {
@@ -337,7 +359,13 @@ fun AccountScreen(
                                 ),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Zaloguj przez USOS PRz")
+                                if (isSyncing) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("Łączenie...")
+                                } else {
+                                    Text("Zaloguj przez USOS PRz")
+                                }
                             }
                         } else {
                             Button(
@@ -349,7 +377,13 @@ fun AccountScreen(
                                 ),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Synchronizuj wszystko")
+                                if (isSyncing) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("Synchronizuję...")
+                                } else {
+                                    Text("Synchronizuj wszystko")
+                                }
                             }
                             OutlinedButton(
                                 onClick = onLogoutUsos,

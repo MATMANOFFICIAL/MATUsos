@@ -3,6 +3,7 @@ package pl.edu.prz.usos
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.edu.prz.usos.data.model.termSortKey
 import pl.edu.prz.usos.data.remote.FacultyResourceKind
 import pl.edu.prz.usos.data.remote.FacultyScheduleScraper
 import pl.edu.prz.usos.data.remote.IcalParser
@@ -133,5 +134,12 @@ class UsosUnitTests {
         assertEquals(FacultyResourceKind.DOC, items[1].kind)
         assertEquals(FacultyResourceKind.XLS, items[2].kind)
         assertEquals(FacultyResourceKind.USOS, items[3].kind)
+    }
+
+    @Test
+    fun termSortKey_ordersSemestersNewestFirst() {
+        val terms = listOf("2025/26Z", "2026/27Z", "2025/26L", "2026/27L")
+        val sorted = terms.sortedByDescending { termSortKey(it) }
+        assertEquals(listOf("2026/27L", "2026/27Z", "2025/26L", "2025/26Z"), sorted)
     }
 }
