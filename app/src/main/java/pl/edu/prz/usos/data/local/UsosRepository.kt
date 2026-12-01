@@ -59,12 +59,26 @@ class UsosRepository(private val context: Context) {
         )
     }
 
-    suspend fun saveSchedule(source: String, events: List<ScheduleEvent>) = withContext(Dispatchers.IO) {
-        db.replaceScheduleBySource(source, events)
+    private val externalScheduleSources = listOf("demo", "pei_import", "ical", "usos_api")
+
+    private suspend fun replaceExternalSchedule(source: String, events: List<ScheduleEvent>) = withContext(Dispatchers.IO) {
+        val deduplicated = events.distinctBy {
+            listOf(it.dateYmd, it.startTime, it.endTime, it.courseName, it.classType)
+        }
+        for (otherSource in externalScheduleSources) {
+            if (otherSource != source) {
+                db.replaceScheduleBySource(otherSource, emptyList())
+            }
+        }
+        db.replaceScheduleBySource(source, deduplicated)
         db.setMeta("last_schedule_sync", System.currentTimeMillis().toString())
         reloadFromLocalDb()
         ScheduleWidgetProvider.refreshAllWidgets(context)
         WearSyncBridge.pushAllToWatch(context)
+    }
+
+    suspend fun saveSchedule(source: String, events: List<ScheduleEvent>) {
+        replaceExternalSchedule(source, events)
     }
 
     suspend fun upsertScheduleEvent(event: ScheduleEvent) = withContext(Dispatchers.IO) {
@@ -127,13 +141,8 @@ class UsosRepository(private val context: Context) {
         ScheduleWidgetProvider.refreshAllWidgets(context)
     }
 
-    suspend fun importPeiSchedule(events: List<ScheduleEvent>) = withContext(Dispatchers.IO) {
-        db.replaceScheduleBySource("demo", emptyList())
-        db.replaceScheduleBySource("pei_import", events)
-        db.setMeta("last_schedule_sync", System.currentTimeMillis().toString())
-        reloadFromLocalDb()
-        ScheduleWidgetProvider.refreshAllWidgets(context)
-        WearSyncBridge.pushAllToWatch(context)
+    suspend fun importPeiSchedule(events: List<ScheduleEvent>) {
+        replaceExternalSchedule("pei_import", events)
     }
 
     fun exportJsonBackup(): String {

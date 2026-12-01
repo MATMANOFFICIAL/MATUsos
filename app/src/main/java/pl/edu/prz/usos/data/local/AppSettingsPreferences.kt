@@ -49,10 +49,9 @@ enum class AppModule(
     NEWS("news", "Aktualności PRz", "Komunikaty i ogłoszenia uczelni", "services/news/search", ModulePlacement.TILE),
     COURSES("courses", "Katalog przedmiotów", "Sylabusy, opisy i punkty ECTS", "services/courses/search", ModulePlacement.TILE),
     PEOPLE("people", "Katalog osób", "Wyszukiwarka pracowników i studentów", "services/users/search2", ModulePlacement.TILE),
-    BUILDINGS("buildings", "Budynki i sale", "Mapa kampusów PRz i indeks sal", "services/geo/buildings2", ModulePlacement.TILE),
+    BUILDINGS("buildings", "Budynki i sale", "Mapa kampusów PRz i indeks sal", "services/geo/building_index", ModulePlacement.TILE),
     PROGRAMS("programs", "Programy studiów", "Twoje kierunki, specjalności i etapy", "services/progs/student", ModulePlacement.TILE),
-    THESES("theses", "Prace dyplomowe", "Tematy prac inżynierskich i magisterskich", "services/theses/user", ModulePlacement.TILE),
-    MAILING("mailing", "Poczta USOS", "Wiadomości grupowe i ogłoszenia", "services/mailclient/messages", ModulePlacement.TILE)
+    THESES("theses", "Prace dyplomowe", "Tematy prac inżynierskich i magisterskich", "services/theses/user", ModulePlacement.TILE)
 }
 
 data class ModuleConfig(

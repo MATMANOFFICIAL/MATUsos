@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Today
@@ -85,7 +86,9 @@ fun ScheduleScreen(
         building: String,
         lecturer: String
     ) -> Unit,
-    onDeleteEvent: (String) -> Unit
+    onDeleteEvent: (String) -> Unit,
+    onOpenGroup: (ScheduleEvent) -> Unit = {},
+    onOpenLecturer: (String) -> Unit = {}
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -96,6 +99,7 @@ fun ScheduleScreen(
     val weekStart = remember(selectedDate) {
         selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
+    var selectedEventForDetails by remember { mutableStateOf<ScheduleEvent?>(null) }
 
     Scaffold(
         floatingActionButton = {
@@ -254,6 +258,7 @@ fun ScheduleScreen(
                     items(dayEvents, key = { it.id }) { event ->
                         ScheduleEventCard(
                             event = event,
+                            onClick = { selectedEventForDetails = event },
                             onDelete = { onDeleteEvent(event.id) }
                         )
                     }
@@ -272,11 +277,110 @@ fun ScheduleScreen(
             }
         )
     }
+
+    selectedEventForDetails?.let { ev ->
+        ScheduleEventDetailDialog(
+            event = ev,
+            onOpenGroup = {
+                selectedEventForDetails = null
+                onOpenGroup(ev)
+            },
+            onOpenLecturer = onOpenLecturer,
+            onDismiss = { selectedEventForDetails = null }
+        )
+    }
+}
+
+@Composable
+private fun ScheduleEventDetailDialog(
+    event: ScheduleEvent,
+    onOpenGroup: () -> Unit,
+    onOpenLecturer: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val lecturers = remember(event.lecturer) {
+        event.lecturer.split(",").map { it.trim() }.filter { it.isNotBlank() }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(event.courseName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${event.classType} • ${event.dateYmd} • ${event.startTime}–${event.endTime}", style = MaterialTheme.typography.bodyMedium, color = PrzGold, fontWeight = FontWeight.SemiBold)
+                if (event.room.isNotBlank()) {
+                    Text("Sala: ${event.room}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+                if (event.building.isNotBlank()) {
+                    Text("Budynek: ${event.building}", style = MaterialTheme.typography.bodySmall)
+                }
+                if (event.groupNumber.isNotBlank() || event.courseId.isNotBlank()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenGroup),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (event.groupNumber.isNotBlank()) "Grupa ${event.groupNumber} — zobacz szczegóły" else "Zobacz grupę zajęciową",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (lecturers.isNotEmpty()) {
+                    Text("Prowadzący:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    lecturers.forEach { lec ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenLecturer(lec) },
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = lec,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Zamknij") }
+        }
+    )
 }
 
 @Composable
 private fun ScheduleEventCard(
     event: ScheduleEvent,
+    onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isOngoing = event.isOngoingNow()
@@ -288,7 +392,9 @@ private fun ScheduleEventCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         border = if (isOngoing) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         colors = CardDefaults.cardColors(
             containerColor = if (isOngoing) {
@@ -373,21 +479,36 @@ private fun ScheduleEventCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
-                    if (event.room.isNotBlank() || event.building.isNotBlank()) {
+                    if (event.room.isNotBlank()) {
                         Spacer(Modifier.width(8.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "Sala ${event.room}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                if (event.building.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.Top) {
                         Icon(
                             Icons.Default.LocationOn,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.padding(top = 2.dp).size(14.dp),
                             tint = Color(0xFF607D8B)
                         )
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = listOf(event.building, event.room).filter { it.isNotBlank() }.joinToString(", "),
+                            text = event.building,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF455A64),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = Color(0xFF455A64)
                         )
                     }
                 }

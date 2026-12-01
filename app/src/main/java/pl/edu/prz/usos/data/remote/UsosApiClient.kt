@@ -4,9 +4,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.edu.prz.usos.data.model.CourseGradeDistribution
 import pl.edu.prz.usos.data.model.CourseGroupItem
+import pl.edu.prz.usos.data.model.GradeDistributionBar
 import pl.edu.prz.usos.data.model.GradeItem
 import pl.edu.prz.usos.data.model.GroupDetails
+import pl.edu.prz.usos.data.model.GroupPerson
+import pl.edu.prz.usos.data.model.PersonProfile
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.TestItem
 import pl.edu.prz.usos.data.model.termSortKey
@@ -32,7 +36,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
         }
         val endpoint = "${auth.baseUrl}/services/oauth/request_token"
         val queryParams = mapOf(
-            "scopes" to "studies|grades|crstests|offline_access"
+            "scopes" to "studies|grades|crstests|payments|surveys_filling|email|other_emails|offline_access"
         )
         val raw = signedGet(endpoint, queryParams, token = null, tokenSecret = null, extraOAuth = mapOf("oauth_callback" to AuthPreferences.OAUTH_CALLBACK))
         val parsed = parseFormEncoded(raw)
@@ -149,8 +153,17 @@ class UsosApiClient(private val auth: AuthPreferences) {
             }.getOrNull()
         }
 
-        val lecturers = extractUserNameList(groupJson?.optJSONArray("lecturers"))
-        val participants = extractUserNameList(groupJson?.optJSONArray("participants"))
+        val rawLecturers = extractGroupPersonList(groupJson?.optJSONArray("lecturers"))
+        val rawParticipants = extractGroupPersonList(groupJson?.optJSONArray("participants"))
+        val allUserIds = (rawLecturers + rawParticipants).map { it.id }.filter { it.isNotBlank() }.distinct()
+        val enrichedMap = if (allUserIds.isNotEmpty()) {
+            runCatching { fetchUserProfilesBatch(allUserIds) }.getOrDefault(emptyMap())
+        } else emptyMap()
+
+        val lecturerProfiles = rawLecturers.map { enrichedMap[it.id] ?: it }
+        val participantProfiles = rawParticipants.map { enrichedMap[it.id] ?: it }
+        val lecturers = lecturerProfiles.map { it.displayName }
+        val participants = participantProfiles.map { it.displayName }
         val description = extractLang(groupJson?.optJSONObject("group_description"), "")
 
         val classesRaw = runCatching {
@@ -218,7 +231,109 @@ class UsosApiClient(private val auth: AuthPreferences) {
             participants = participants,
             description = description,
             upcomingClasses = classes.sortedWith(compareBy({ it.dateYmd }, { it.startTime })),
-            note = note
+            note = note,
+            lecturerProfiles = lecturerProfiles,
+            participantProfiles = participantProfiles
+        )
+    }
+
+    suspend fun fetchPersonProfile(person: GroupPerson): PersonProfile = withContext(Dispatchers.IO) {
+        val raw = runCatching {
+            signedGet(
+                "${auth.baseUrl}/services/users/user",
+                mapOf(
+                    "user_id" to person.id,
+                    "fields" to "id|first_name|last_name|titles|email|photo_urls|student_status|staff_status|student_programmes|office_hours|room|homepage_url"
+                ),
+                auth.accessToken,
+                auth.accessTokenSecret
+            )
+        }.getOrElse {
+            signedGet(
+                "${auth.baseUrl}/services/users/user",
+                mapOf(
+                    "user_id" to person.id,
+                    "fields" to "id|first_name|last_name|titles|photo_urls|student_status|staff_status|student_programmes|office_hours|room|homepage_url"
+                ),
+                auth.accessToken,
+                auth.accessTokenSecret
+            )
+        }
+
+        val obj = JSONObject(raw)
+        val displayName = formatUserDisplayName(obj).ifBlank { person.displayName }
+        val photoUrl = extractBestPhotoUrl(obj.optJSONObject("photo_urls"), preferLarge = true) ?: person.photoUrl
+        val email = obj.optString("email", "").takeIf { it.isNotBlank() && it != "null" }
+        val officeHours = extractLang(obj.optJSONObject("office_hours"), "").takeIf { it.isNotBlank() }
+        val room = obj.optJSONObject("room")?.let { r ->
+            val num = r.optString("number", "").takeIf { it.isNotBlank() && it != "null" }
+            val bName = extractLang(r.optJSONObject("building_name"), "")
+            listOfNotNull(num, bName.takeIf { it.isNotBlank() }).joinToString(", ").takeIf { it.isNotBlank() }
+        }
+        val homepageUrl = obj.optString("homepage_url", "").takeIf { it.isNotBlank() && it != "null" }
+
+        val studentStatus = when (obj.optInt("student_status", -1)) {
+            2 -> "Aktywny student"
+            1 -> "Student nieaktywny"
+            else -> null
+        }
+        val staffStatus = when (obj.optInt("staff_status", -1)) {
+            2 -> "Nauczyciel akademicki"
+            1 -> "Pracownik uczelni"
+            else -> null
+        }
+
+        val progsArr = obj.optJSONArray("student_programmes")
+        val programmes = buildList {
+            if (progsArr != null) {
+                for (i in 0 until progsArr.length()) {
+                    val pObj = progsArr.optJSONObject(i) ?: continue
+                    val prog = pObj.optJSONObject("programme")
+                    val name = extractLang(prog?.optJSONObject("description"), "")
+                        .ifBlank { prog?.optString("id", "").orEmpty() }
+                    if (name.isNotBlank()) add(name)
+                }
+            }
+        }.distinct()
+
+        PersonProfile(
+            id = obj.optString("id", person.id).ifBlank { person.id },
+            displayName = displayName,
+            photoUrl = photoUrl,
+            email = email,
+            programmes = programmes,
+            studentStatus = studentStatus,
+            staffStatus = staffStatus,
+            officeHours = officeHours,
+            room = room,
+            homepageUrl = homepageUrl
+        )
+    }
+
+    suspend fun searchPersonByName(rawName: String): GroupPerson? = withContext(Dispatchers.IO) {
+        val cleanTokens = rawName.trim()
+            .split(Regex("""\s+"""))
+            .filter { token ->
+                val low = token.lowercase().trimEnd('.', ',')
+                low !in setOf("prof", "dr", "hab", "inż", "mgr", "lic", "doc")
+            }
+        val query = cleanTokens.joinToString(" ").ifBlank { rawName.trim() }
+        if (query.isBlank()) return@withContext null
+
+        val raw = signedGet(
+            "${auth.baseUrl}/services/users/search2",
+            mapOf("lang" to "pl", "query" to query),
+            auth.accessToken,
+            auth.accessTokenSecret
+        )
+        val items = JSONObject(raw).optJSONArray("items") ?: return@withContext null
+        val first = items.optJSONObject(0)?.optJSONObject("user") ?: return@withContext null
+        val id = first.optString("id", "").trim()
+        if (id.isBlank()) return@withContext null
+        GroupPerson(
+            id = id,
+            displayName = formatUserDisplayName(first).ifBlank { rawName.trim() },
+            photoUrl = extractBestPhotoUrl(first.optJSONObject("photo_urls"))
         )
     }
 
@@ -297,7 +412,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
                 val courseId = item.optString("course_id", "")
                 val courseName = extractLang(item.optJSONObject("name"), "Zajęcia")
                 val classType = extractLang(item.optJSONObject("classtype_name"), "Zajęcia")
-                val room = item.optString("room_number", "")
+                val room = item.optString("room_number", "").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
                 val building = extractLang(item.optJSONObject("building_name"), "")
                 val group = item.optString("group_number", "")
 
@@ -340,7 +455,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
         rawEvents.map { (event, lecIds) ->
             val resolvedLecturers = lecIds.mapNotNull { lecturerNames[it] }.distinct().joinToString(", ")
             if (resolvedLecturers.isNotBlank()) event.copy(lecturer = resolvedLecturers) else event
-        }
+        }.distinctBy { listOf(it.dateYmd, it.startTime, it.endTime, it.courseName, it.classType) }
     }
 
     suspend fun fetchGrades(): List<GradeItem> = withContext(Dispatchers.IO) {
@@ -384,6 +499,8 @@ class UsosApiClient(private val auth: AuthPreferences) {
         val allTermIds = termNames.keys.toList()
         if (allTermIds.isEmpty()) return@withContext emptyList()
 
+        val courseEcts = fetchCourseEctsMap(courseNames.keys.toList())
+
         val result = mutableListOf<GradeItem>()
         for (termChunk in allTermIds.chunked(20)) {
             val gradesRaw = signedGet(
@@ -406,6 +523,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
                     val courseGradesObj = coursesObj.optJSONObject(courseId) ?: continue
                     val courseName = courseNames[courseId] ?: courseId
                     val termName = termNames[termId] ?: termId
+                    val ectsValue = courseEcts[courseId] ?: 0.0
 
                     parseExamGradesArray(
                         examsArr = courseGradesObj.optJSONArray("course_grades"),
@@ -415,6 +533,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
                         courseName = courseName,
                         classType = "Przedmiot",
                         idPrefix = "cg",
+                        ects = ectsValue,
                         now = now,
                         out = result
                     )
@@ -432,6 +551,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
                                 courseName = courseName,
                                 classType = "Zajęcia",
                                 idPrefix = "ug_$unitId",
+                                ects = ectsValue,
                                 now = now,
                                 out = result
                             )
@@ -441,6 +561,204 @@ class UsosApiClient(private val auth: AuthPreferences) {
             }
         }
         result
+    }
+
+    private fun fetchCourseEctsMap(courseIds: List<String>): Map<String, Double> {
+        if (courseIds.isEmpty()) return emptyMap()
+        val distinctIds = courseIds.distinct()
+        val result = mutableMapOf<String, Double>()
+        for (chunk in distinctIds.chunked(40)) {
+            runCatching {
+                val raw = signedGet(
+                    "${auth.baseUrl}/services/courses/courses",
+                    mapOf(
+                        "course_ids" to chunk.joinToString("|"),
+                        "fields" to "id|ects_credits_simplified"
+                    ),
+                    auth.accessToken,
+                    auth.accessTokenSecret
+                )
+                val obj = JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val cid = keys.next()
+                    val cObj = obj.optJSONObject(cid) ?: continue
+                    val ects = cObj.optDouble("ects_credits_simplified", Double.NaN)
+                    if (!ects.isNaN() && ects > 0.0) {
+                        result[cid] = ects
+                    }
+                }
+            }
+        }
+        for (cid in distinctIds) {
+            if (result.containsKey(cid)) continue
+            runCatching {
+                val raw = signedGet(
+                    "${auth.baseUrl}/services/courses/course",
+                    mapOf("course_id" to cid),
+                    auth.accessToken,
+                    auth.accessTokenSecret
+                )
+                val cObj = JSONObject(raw)
+                val ects = cObj.optDouble("ects_credits_simplified", Double.NaN)
+                    .takeIf { !it.isNaN() && it > 0.0 }
+                    ?: cObj.optDouble("ects", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
+                if (ects != null) {
+                    result[cid] = ects
+                }
+            }
+        }
+        return result
+    }
+
+    private fun parseDistArray(arr: JSONArray?, out: MutableList<GradeDistributionBar>) {
+        if (arr == null) return
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val symbol = item.optString("grade_symbol", "").trim()
+            val pct = item.optDouble("percentage", Double.NaN)
+            if (symbol.isNotBlank() && !pct.isNaN()) {
+                out.add(GradeDistributionBar(symbol = symbol, percentage = pct))
+            }
+        }
+    }
+
+    private fun parseDistributionJson(raw: String): List<GradeDistributionBar> {
+        val trimmed = raw.trim()
+        val bars = mutableListOf<GradeDistributionBar>()
+        if (trimmed.startsWith("[")) {
+            val arr = JSONArray(trimmed)
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (item.has("grades_distribution")) {
+                    parseDistArray(item.optJSONArray("grades_distribution"), bars)
+                    if (bars.isNotEmpty()) break
+                } else if (item.has("grade_symbol")) {
+                    parseDistArray(arr, bars)
+                    break
+                }
+            }
+        } else if (trimmed.startsWith("{")) {
+            val obj = JSONObject(trimmed)
+            parseDistArray(obj.optJSONArray("grades_distribution"), bars)
+        }
+        return bars
+    }
+
+    private fun findExamIdsForCourse(termId: String, courseId: String): List<String> {
+        val raw = signedGet(
+            "${auth.baseUrl}/services/grades/terms2",
+            mapOf(
+                "term_ids" to termId,
+                "fields" to "exam_id|value_symbol"
+            ),
+            auth.accessToken,
+            auth.accessTokenSecret
+        )
+        val root = JSONObject(raw)
+        val courseObj = root.optJSONObject(termId)?.optJSONObject(courseId) ?: return emptyList()
+        val ids = mutableListOf<String>()
+        fun collectFromArr(arr: JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val direct = item.optString("exam_id", "").trim()
+                if (direct.isNotBlank() && direct != "null") ids.add(direct)
+                val keys = item.keys()
+                while (keys.hasNext()) {
+                    val sub = item.optJSONObject(keys.next()) ?: continue
+                    val subId = sub.optString("exam_id", "").trim()
+                    if (subId.isNotBlank() && subId != "null") ids.add(subId)
+                }
+            }
+        }
+        collectFromArr(courseObj.optJSONArray("course_grades"))
+        val unitObj = courseObj.optJSONObject("course_units_grades")
+        if (unitObj != null) {
+            val uKeys = unitObj.keys()
+            while (uKeys.hasNext()) {
+                collectFromArr(unitObj.optJSONArray(uKeys.next()))
+            }
+        }
+        return ids.distinct()
+    }
+
+    suspend fun fetchGradeDistribution(grade: GradeItem): CourseGradeDistribution = withContext(Dispatchers.IO) {
+        if (grade.courseId.isBlank() || grade.termId.isBlank()) {
+            return@withContext CourseGradeDistribution(
+                courseId = grade.courseId,
+                termId = grade.termId,
+                courseName = grade.courseName,
+                bars = emptyList(),
+                note = "Brak identyfikatora przedmiotu lub semestru do pobrania rozkładu ocen."
+            )
+        }
+
+        val editionRes = runCatching {
+            val raw = signedGet(
+                "${auth.baseUrl}/services/examrep/course_edition2",
+                mapOf(
+                    "course_id" to grade.courseId,
+                    "term_id" to grade.termId,
+                    "fields" to "grades_distribution"
+                ),
+                auth.accessToken,
+                auth.accessTokenSecret
+            )
+            parseDistributionJson(raw)
+        }
+        val editionBars = editionRes.getOrNull().orEmpty()
+        if (editionBars.isNotEmpty()) {
+            return@withContext CourseGradeDistribution(
+                courseId = grade.courseId,
+                termId = grade.termId,
+                courseName = grade.courseName,
+                bars = editionBars
+            )
+        }
+
+        var lastErr: Throwable? = editionRes.exceptionOrNull()
+        val examIds = runCatching { findExamIdsForCourse(grade.termId, grade.courseId) }.getOrDefault(emptyList())
+        for (examId in examIds) {
+            val examRes = runCatching {
+                val raw = signedGet(
+                    "${auth.baseUrl}/services/examrep/exam",
+                    mapOf(
+                        "id" to examId,
+                        "fields" to "grades_distribution"
+                    ),
+                    auth.accessToken,
+                    auth.accessTokenSecret
+                )
+                parseDistributionJson(raw)
+            }
+            val examBars = examRes.getOrNull().orEmpty()
+            if (examBars.isNotEmpty()) {
+                return@withContext CourseGradeDistribution(
+                    courseId = grade.courseId,
+                    termId = grade.termId,
+                    courseName = grade.courseName,
+                    bars = examBars
+                )
+            }
+            if (examRes.isFailure) lastErr = examRes.exceptionOrNull()
+        }
+
+        val msg = lastErr?.message.orEmpty()
+        val note = if (msg.contains("403") || msg.contains("401")) {
+            "USOS PRz udostępnia rozkład ocen tylko prowadzącym lub w widoku WWW USOSweb."
+        } else if (msg.isNotBlank()) {
+            "Brak opublikowanego rozkładu ocen (${msg.take(90)})."
+        } else {
+            "Brak opublikowanego rozkładu ocen dla tego przedmiotu."
+        }
+        CourseGradeDistribution(
+            courseId = grade.courseId,
+            termId = grade.termId,
+            courseName = grade.courseName,
+            bars = emptyList(),
+            note = note
+        )
     }
 
     suspend fun fetchTests(): List<TestItem> = withContext(Dispatchers.IO) {
@@ -486,8 +804,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
                         "${auth.baseUrl}/services/crstests/node",
                         mapOf(
                             "node_id" to rootNodeId,
-                            "recursive" to "true",
-                            "fields" to "node_id|name|description|type|points_max|subnodes"
+                            "recursive" to "true"
                         ),
                         auth.accessToken,
                         auth.accessTokenSecret
@@ -578,18 +895,29 @@ class UsosApiClient(private val auth: AuthPreferences) {
                     mapOf("node_ids" to idsParam),
                     auth.accessToken,
                     auth.accessTokenSecret
-                )
-                val pArr = JSONArray(pRaw)
-                for (i in 0 until pArr.length()) {
-                    val p = pArr.optJSONObject(i) ?: continue
-                    val nId = p.optString("node_id", "")
-                    if (nId.isNotBlank()) {
-                        val pts = if (p.has("points") && !p.isNull("points")) p.optDouble("points").takeIf { !it.isNaN() } else null
-                        pointsByNode[nId] = PointInfo(
-                            points = pts,
-                            comment = p.optString("comment", ""),
-                            lastChanged = p.optString("last_changed", "")
-                        )
+                ).trim()
+                fun handlePointObj(nId: String, p: JSONObject) {
+                    if (nId.isBlank()) return
+                    val pts = if (p.has("points") && !p.isNull("points")) p.optDouble("points").takeIf { !it.isNaN() } else null
+                    pointsByNode[nId] = PointInfo(
+                        points = pts,
+                        comment = p.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                        lastChanged = p.optString("last_changed", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                    )
+                }
+                if (pRaw.startsWith("[")) {
+                    val pArr = JSONArray(pRaw)
+                    for (i in 0 until pArr.length()) {
+                        val p = pArr.optJSONObject(i) ?: continue
+                        handlePointObj(p.optString("node_id", ""), p)
+                    }
+                } else if (pRaw.startsWith("{")) {
+                    val pObj = JSONObject(pRaw)
+                    val keys = pObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val p = pObj.optJSONObject(key) ?: continue
+                        handlePointObj(p.optString("node_id", key).ifBlank { key }, p)
                     }
                 }
             }
@@ -600,20 +928,31 @@ class UsosApiClient(private val auth: AuthPreferences) {
                     mapOf("node_ids" to idsParam),
                     auth.accessToken,
                     auth.accessTokenSecret
-                )
-                val gArr = JSONArray(gRaw)
-                for (i in 0 until gArr.length()) {
-                    val g = gArr.optJSONObject(i) ?: continue
-                    val nId = g.optString("node_id", "")
-                    if (nId.isNotBlank()) {
-                        val gradeObj = g.optJSONObject("grade")
-                        val symbol = gradeObj?.optString("symbol", "")?.takeIf { it.isNotBlank() }
-                            ?: g.optString("grade", "").takeIf { it.isNotBlank() && it != "null" }
-                        gradesByNode[nId] = GradeInfo(
-                            symbol = symbol,
-                            comment = g.optString("comment", ""),
-                            lastChanged = g.optString("last_changed", "")
-                        )
+                ).trim()
+                fun handleGradeObj(nId: String, g: JSONObject) {
+                    if (nId.isBlank()) return
+                    val gradeObj = g.optJSONObject("grade")
+                    val symbol = gradeObj?.optString("symbol", "")?.takeIf { it.isNotBlank() && it != "null" }
+                        ?: g.optString("grade", "").takeIf { it.isNotBlank() && it != "null" }
+                    gradesByNode[nId] = GradeInfo(
+                        symbol = symbol,
+                        comment = g.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                        lastChanged = g.optString("last_changed", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                    )
+                }
+                if (gRaw.startsWith("[")) {
+                    val gArr = JSONArray(gRaw)
+                    for (i in 0 until gArr.length()) {
+                        val g = gArr.optJSONObject(i) ?: continue
+                        handleGradeObj(g.optString("node_id", ""), g)
+                    }
+                } else if (gRaw.startsWith("{")) {
+                    val gObj = JSONObject(gRaw)
+                    val keys = gObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val g = gObj.optJSONObject(key) ?: continue
+                        handleGradeObj(g.optString("node_id", key).ifBlank { key }, g)
                     }
                 }
             }
@@ -657,6 +996,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
         courseName: String,
         classType: String,
         idPrefix: String,
+        ects: Double,
         now: Long,
         out: MutableList<GradeItem>
     ) {
@@ -677,10 +1017,10 @@ class UsosApiClient(private val auth: AuthPreferences) {
                         classType = classType,
                         valueSymbol = directSymbol,
                         valueDescription = desc,
-                        ects = 0.0,
+                        ects = ects,
                         examSession = sessionNum,
-                        dateModified = gMap.optString("date_modified", ""),
-                        comment = gMap.optString("comment", ""),
+                        dateModified = gMap.optString("date_modified", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                        comment = gMap.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
                         updatedAt = now
                     )
                 )
@@ -704,15 +1044,44 @@ class UsosApiClient(private val auth: AuthPreferences) {
                         classType = classType,
                         valueSymbol = symbol,
                         valueDescription = desc,
-                        ects = 0.0,
+                        ects = ects,
                         examSession = sessionNum,
-                        dateModified = g.optString("date_modified", ""),
-                        comment = g.optString("comment", ""),
+                        dateModified = g.optString("date_modified", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                        comment = g.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
                         updatedAt = now
                     )
                 )
             }
         }
+    }
+
+    private fun fetchUserProfilesBatch(userIds: List<String>): Map<String, GroupPerson> {
+        val result = mutableMapOf<String, GroupPerson>()
+        for (chunk in userIds.distinct().chunked(50)) {
+            val raw = signedGet(
+                "${auth.baseUrl}/services/users/users",
+                mapOf(
+                    "user_ids" to chunk.joinToString("|"),
+                    "fields" to "id|first_name|last_name|titles|photo_urls"
+                ),
+                auth.accessToken,
+                auth.accessTokenSecret
+            )
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val u = obj.optJSONObject(id) ?: continue
+                val name = formatUserDisplayName(u)
+                if (name.isBlank()) continue
+                result[id] = GroupPerson(
+                    id = id,
+                    displayName = name,
+                    photoUrl = extractBestPhotoUrl(u.optJSONObject("photo_urls"))
+                )
+            }
+        }
+        return result
     }
 
     private fun fetchUserNamesMap(userIds: List<String>): Map<String, String> {
@@ -737,6 +1106,52 @@ class UsosApiClient(private val auth: AuthPreferences) {
             }
         }
         return result
+    }
+
+    private fun formatUserDisplayName(u: JSONObject): String {
+        val titlesObj = u.optJSONObject("titles")
+        val before = titlesObj?.optString("before", "")?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+        val after = titlesObj?.optString("after", "")?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+        val first = u.optString("first_name", "").trim()
+        val last = u.optString("last_name", "").trim()
+        return listOf(before, first, last, after).filter { it.isNotBlank() }.joinToString(" ").trim()
+    }
+
+    private fun extractBestPhotoUrl(photoUrls: JSONObject?, preferLarge: Boolean = false): String? {
+        if (photoUrls == null) return null
+        val preferredKeys = if (preferLarge) {
+            listOf("200x250", "original", "100x125", "50x50")
+        } else {
+            listOf("100x125", "50x50", "200x250", "original")
+        }
+        for (key in preferredKeys) {
+            val url = photoUrls.optString(key, "").trim()
+            if (url.isNotBlank() && url != "null") return url
+        }
+        val keys = photoUrls.keys()
+        while (keys.hasNext()) {
+            val url = photoUrls.optString(keys.next(), "").trim()
+            if (url.isNotBlank() && url != "null") return url
+        }
+        return null
+    }
+
+    private fun extractGroupPersonList(arr: JSONArray?): List<GroupPerson> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (j in 0 until arr.length()) {
+                val u = arr.optJSONObject(j) ?: continue
+                val name = formatUserDisplayName(u)
+                if (name.isBlank()) continue
+                add(
+                    GroupPerson(
+                        id = u.optString("id", "").trim(),
+                        displayName = name,
+                        photoUrl = extractBestPhotoUrl(u.optJSONObject("photo_urls"))
+                    )
+                )
+            }
+        }
     }
 
     private fun extractUserNameList(arr: JSONArray?): List<String> {

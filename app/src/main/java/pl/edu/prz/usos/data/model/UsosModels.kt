@@ -50,6 +50,19 @@ data class GradeItem(
     val updatedAt: Long
 )
 
+data class GradeDistributionBar(
+    val symbol: String,
+    val percentage: Double
+)
+
+data class CourseGradeDistribution(
+    val courseId: String,
+    val termId: String,
+    val courseName: String,
+    val bars: List<GradeDistributionBar>,
+    val note: String? = null
+)
+
 data class TestItem(
     val id: String,
     val nodeId: String,
@@ -77,6 +90,25 @@ data class CourseGroupItem(
     val updatedAt: Long
 )
 
+data class GroupPerson(
+    val id: String,
+    val displayName: String,
+    val photoUrl: String? = null
+)
+
+data class PersonProfile(
+    val id: String,
+    val displayName: String,
+    val photoUrl: String? = null,
+    val email: String? = null,
+    val programmes: List<String> = emptyList(),
+    val studentStatus: String? = null,
+    val staffStatus: String? = null,
+    val officeHours: String? = null,
+    val room: String? = null,
+    val homepageUrl: String? = null
+)
+
 data class GroupDetails(
     val courseUnitId: String,
     val groupNumber: String,
@@ -84,7 +116,9 @@ data class GroupDetails(
     val participants: List<String>,
     val description: String,
     val upcomingClasses: List<ScheduleEvent>,
-    val note: String? = null
+    val note: String? = null,
+    val lecturerProfiles: List<GroupPerson> = emptyList(),
+    val participantProfiles: List<GroupPerson> = emptyList()
 )
 
 fun termSortKey(termId: String): Int {

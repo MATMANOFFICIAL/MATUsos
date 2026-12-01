@@ -12,7 +12,12 @@ import pl.edu.prz.usos.data.local.AppSettingsPreferences
 import pl.edu.prz.usos.data.local.SyncSettings
 import pl.edu.prz.usos.data.local.UsosRepository
 import pl.edu.prz.usos.data.model.CourseGroupItem
+import pl.edu.prz.usos.data.model.CourseGradeDistribution
+import pl.edu.prz.usos.data.model.GradeItem
 import pl.edu.prz.usos.data.model.GroupDetails
+import pl.edu.prz.usos.data.model.GroupPerson
+import pl.edu.prz.usos.data.model.PersonProfile
+import pl.edu.prz.usos.data.model.termSortKey
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.TestItem
 import pl.edu.prz.usos.data.remote.AuthPreferences
@@ -47,8 +52,14 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    private val _isUsosLoggedIn = MutableStateFlow(authPrefs.isLoggedIn)
+    val isUsosLoggedIn: StateFlow<Boolean> = _isUsosLoggedIn.asStateFlow()
+
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _selectedGroup = MutableStateFlow<CourseGroupItem?>(null)
+    val selectedGroup: StateFlow<CourseGroupItem?> = _selectedGroup.asStateFlow()
 
     private val _groupDetails = MutableStateFlow<GroupDetails?>(null)
     val groupDetails: StateFlow<GroupDetails?> = _groupDetails.asStateFlow()
@@ -56,7 +67,145 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingGroupDetails = MutableStateFlow(false)
     val isLoadingGroupDetails: StateFlow<Boolean> = _isLoadingGroupDetails.asStateFlow()
 
+    private val _selectedPersonProfile = MutableStateFlow<PersonProfile?>(null)
+    val selectedPersonProfile: StateFlow<PersonProfile?> = _selectedPersonProfile.asStateFlow()
+
+    private val _isLoadingPersonProfile = MutableStateFlow(false)
+    val isLoadingPersonProfile: StateFlow<Boolean> = _isLoadingPersonProfile.asStateFlow()
+
+    fun loadPersonProfile(person: GroupPerson) {
+        if (person.id.isBlank()) return
+        viewModelScope.launch {
+            _selectedPersonProfile.value = PersonProfile(
+                id = person.id,
+                displayName = person.displayName,
+                photoUrl = person.photoUrl
+            )
+            _isLoadingPersonProfile.value = true
+            try {
+                _selectedPersonProfile.value = apiClient.fetchPersonProfile(person)
+            } catch (_: Exception) {
+                // Keep basic profile with name & photo if detailed request fails
+            } finally {
+                _isLoadingPersonProfile.value = false
+            }
+        }
+    }
+
+    fun clearPersonProfile() {
+        _selectedPersonProfile.value = null
+        _isLoadingPersonProfile.value = false
+    }
+
+    fun openLecturerProfileByName(lecturerName: String) {
+        val cleanName = lecturerName.trim()
+        if (cleanName.isBlank()) return
+        viewModelScope.launch {
+            _selectedPersonProfile.value = PersonProfile(
+                id = "",
+                displayName = cleanName
+            )
+            if (!authPrefs.isLoggedIn) {
+                _isLoadingPersonProfile.value = false
+                return@launch
+            }
+            _isLoadingPersonProfile.value = true
+            try {
+                val found = apiClient.searchPersonByName(cleanName)
+                if (found != null) {
+                    _selectedPersonProfile.value = apiClient.fetchPersonProfile(found)
+                }
+            } catch (_: Exception) {
+                // Keep basic profile with lecturer name
+            } finally {
+                _isLoadingPersonProfile.value = false
+            }
+        }
+    }
+
+    fun findGroupForEvent(event: ScheduleEvent): CourseGroupItem? {
+        fun normName(s: String): String = s.lowercase()
+            .replace(Regex("""\s*[-–]\s*(wykład|ćwiczenia|laboratorium|projekt|seminarium|lektorat).*$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        fun sameGroupNum(a: String, b: String): Boolean {
+            val ta = a.trim()
+            val tb = b.trim()
+            if (ta.isBlank() || tb.isBlank()) return true
+            if (ta.equals(tb, ignoreCase = true)) return true
+            val ia = ta.toIntOrNull()
+            val ib = tb.toIntOrNull()
+            return ia != null && ib != null && ia == ib
+        }
+
+        val sortedGroups = groups.value.sortedByDescending { termSortKey(it.termId) }
+        val evNorm = normName(event.courseName)
+        val evType = event.classType.trim()
+
+        fun nameMatchesExact(g: CourseGroupItem): Boolean =
+            g.courseName.equals(event.courseName, ignoreCase = true) ||
+                (evNorm.isNotBlank() && normName(g.courseName) == evNorm)
+
+        fun nameMatchesLoose(g: CourseGroupItem): Boolean {
+            val gNorm = normName(g.courseName)
+            return nameMatchesExact(g) ||
+                (evNorm.length >= 4 && gNorm.length >= 4 && (gNorm.contains(evNorm) || evNorm.contains(gNorm)))
+        }
+
+        fun typeMatches(g: CourseGroupItem): Boolean =
+            evType.isBlank() || g.classType.isBlank() ||
+                g.classType.equals(evType, ignoreCase = true) ||
+                g.classType.contains(evType, ignoreCase = true) ||
+                evType.contains(g.classType, ignoreCase = true)
+
+        return sortedGroups.firstOrNull { g -> nameMatchesExact(g) && sameGroupNum(g.groupNumber, event.groupNumber) && typeMatches(g) }
+            ?: sortedGroups.firstOrNull { g -> nameMatchesLoose(g) && sameGroupNum(g.groupNumber, event.groupNumber) && typeMatches(g) }
+            ?: sortedGroups.firstOrNull { g -> nameMatchesExact(g) && sameGroupNum(g.groupNumber, event.groupNumber) }
+            ?: sortedGroups.firstOrNull { g -> nameMatchesLoose(g) && sameGroupNum(g.groupNumber, event.groupNumber) }
+            ?: sortedGroups.firstOrNull { g -> nameMatchesExact(g) && typeMatches(g) }
+    }
+
+    fun notifyGroupNotFound() {
+        _statusMessage.value = "Nie znaleziono pasującej grupy na liście — wybierz ją ręcznie lub zsynchronizuj grupy w Konto."
+    }
+
+    private val _gradeDistribution = MutableStateFlow<CourseGradeDistribution?>(null)
+    val gradeDistribution: StateFlow<CourseGradeDistribution?> = _gradeDistribution.asStateFlow()
+
+    private val _isLoadingGradeDistribution = MutableStateFlow(false)
+    val isLoadingGradeDistribution: StateFlow<Boolean> = _isLoadingGradeDistribution.asStateFlow()
+
+    fun loadGradeDistribution(grade: GradeItem) {
+        viewModelScope.launch {
+            _gradeDistribution.value = CourseGradeDistribution(
+                courseId = grade.courseId,
+                termId = grade.termId,
+                courseName = grade.courseName,
+                bars = emptyList()
+            )
+            if (!authPrefs.isLoggedIn) {
+                _gradeDistribution.value = _gradeDistribution.value?.copy(
+                    note = "Zaloguj się przez USOS OAuth, aby pobrać rozkład ocen."
+                )
+                return@launch
+            }
+            _isLoadingGradeDistribution.value = true
+            try {
+                _gradeDistribution.value = apiClient.fetchGradeDistribution(grade)
+            } finally {
+                _isLoadingGradeDistribution.value = false
+            }
+        }
+    }
+
+    fun clearGradeDistribution() {
+        _gradeDistribution.value = null
+        _isLoadingGradeDistribution.value = false
+    }
+
     fun loadGroupDetails(group: CourseGroupItem) {
+        _selectedGroup.value = group
         viewModelScope.launch {
             val localMatches = schedule.value.filter { ev ->
                 val sameCourse = ev.courseName.equals(group.courseName, ignoreCase = true) ||
@@ -112,6 +261,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearGroupDetails() {
+        _selectedGroup.value = null
         _groupDetails.value = null
         _isLoadingGroupDetails.value = false
     }
@@ -241,6 +391,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
             _isSyncing.value = true
             try {
                 apiClient.finishOAuthFlow(token, verifier)
+                _isUsosLoggedIn.value = true
                 _statusMessage.value = "Połączono z USOS PRz! Pobieram dane do kopii lokalnej..."
                 syncAllFromUsosInternal()
             } catch (e: Exception) {
@@ -252,6 +403,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncAllFromUsos() {
+        lastAutoSyncAtMs = System.currentTimeMillis()
         viewModelScope.launch {
             _isSyncing.value = true
             try {
@@ -264,10 +416,26 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var lastAutoSyncAtMs: Long = 0L
+
     fun autoSyncOnResume() {
         if (_isSyncing.value) return
         val syncCfg = settingsPrefs.syncSettings.value
         if (syncCfg.intervalMinutes <= 0) {
+            repository.reloadFromLocalDb()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val intervalMs = syncCfg.intervalMinutes * 60_000L
+        val info = repository.syncInfo.value
+        val lastDbSync = maxOf(
+            info.lastScheduleSync,
+            info.lastGradesSync,
+            info.lastTestsSync,
+            info.lastGroupsSync
+        )
+        val lastSync = maxOf(lastAutoSyncAtMs, lastDbSync)
+        if (lastSync > 0L && now - lastSync < intervalMs) {
             repository.reloadFromLocalDb()
             return
         }
@@ -277,6 +445,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
             repository.reloadFromLocalDb()
             return
         }
+        lastAutoSyncAtMs = now
         viewModelScope.launch {
             _isSyncing.value = true
             try {
@@ -373,6 +542,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
 
     fun logoutUsos() {
         authPrefs.logout()
+        _isUsosLoggedIn.value = false
         _statusMessage.value = "Wylogowano z konta USOS (kopia lokalna zachowana)."
     }
 

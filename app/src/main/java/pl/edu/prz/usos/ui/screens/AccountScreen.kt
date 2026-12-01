@@ -75,6 +75,7 @@ import pl.edu.prz.usos.ui.theme.ThemeMode
 @Composable
 fun AccountScreen(
     authPrefs: AuthPreferences,
+    isUsosLoggedIn: Boolean = authPrefs.isLoggedIn,
     syncInfo: SyncInfo,
     scheduleCount: Int,
     gradesCount: Int,
@@ -153,40 +154,6 @@ fun AccountScreen(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Faculty selector
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text(
-                        "Wydział Politechniki Rzeszowskiej",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        selectedFaculty.fullName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        PrzFaculty.entries.forEach { fac ->
-                            FilterChip(
-                                selected = selectedFaculty == fac,
-                                onClick = { onFacultyChange(fac) },
-                                label = { Text(fac.shortName) }
-                            )
-                        }
-                    }
-                }
-            }
-
             // Theme selector
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -349,7 +316,7 @@ fun AccountScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!authPrefs.isLoggedIn) {
+                        if (!isUsosLoggedIn) {
                             Button(
                                 onClick = onStartOAuth,
                                 enabled = !isSyncing,

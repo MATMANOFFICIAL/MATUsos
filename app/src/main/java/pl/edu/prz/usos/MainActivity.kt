@@ -62,6 +62,7 @@ import pl.edu.prz.usos.ui.screens.GeneralScheduleScreen
 import pl.edu.prz.usos.ui.screens.GradesScreen
 import pl.edu.prz.usos.ui.screens.GroupsScreen
 import pl.edu.prz.usos.ui.screens.MoreHubScreen
+import pl.edu.prz.usos.ui.screens.PersonProfileDialog
 import pl.edu.prz.usos.ui.screens.ScheduleScreen
 import pl.edu.prz.usos.ui.screens.TestsScreen
 import pl.edu.prz.usos.ui.theme.CustomBaseBg
@@ -123,11 +124,17 @@ class MainActivity : ComponentActivity() {
                 val tests by viewModel.tests.collectAsState()
                 val groups by viewModel.groups.collectAsState()
                 val syncInfo by viewModel.syncInfo.collectAsState()
+                val isUsosLoggedIn by viewModel.isUsosLoggedIn.collectAsState()
                 val selectedDate by viewModel.selectedDate.collectAsState()
                 val isSyncing by viewModel.isSyncing.collectAsState()
                 val statusMessage by viewModel.statusMessage.collectAsState()
+                val selectedGroup by viewModel.selectedGroup.collectAsState()
                 val groupDetails by viewModel.groupDetails.collectAsState()
                 val isLoadingGroupDetails by viewModel.isLoadingGroupDetails.collectAsState()
+                val selectedPersonProfile by viewModel.selectedPersonProfile.collectAsState()
+                val isLoadingPersonProfile by viewModel.isLoadingPersonProfile.collectAsState()
+                val gradeDistribution by viewModel.gradeDistribution.collectAsState()
+                val isLoadingGradeDistribution by viewModel.isLoadingGradeDistribution.collectAsState()
 
                 val modulesConfig by viewModel.settingsPrefs.modulesConfig.collectAsState()
                 val notificationSettings by viewModel.settingsPrefs.notifications.collectAsState()
@@ -189,7 +196,17 @@ class MainActivity : ComponentActivity() {
                                 onSelectDate = viewModel::selectDate,
                                 onShiftDate = viewModel::shiftDate,
                                 onAddManualClass = viewModel::addManualClass,
-                                onDeleteEvent = viewModel::deleteScheduleEvent
+                                onDeleteEvent = viewModel::deleteScheduleEvent,
+                                onOpenGroup = { ev ->
+                                    val grp = viewModel.findGroupForEvent(ev)
+                                    activeModule = AppModule.GROUPS
+                                    if (grp != null) {
+                                        viewModel.loadGroupDetails(grp)
+                                    } else {
+                                        viewModel.notifyGroupNotFound()
+                                    }
+                                },
+                                onOpenLecturer = viewModel::openLecturerProfileByName
                             )
                             AppModule.GENERAL -> GeneralScheduleScreen(
                                 selectedFaculty = selectedFaculty,
@@ -198,14 +215,20 @@ class MainActivity : ComponentActivity() {
                             AppModule.GROUPS -> GroupsScreen(
                                 groups = groups,
                                 syncInfo = syncInfo,
+                                selectedGroup = selectedGroup,
                                 groupDetails = groupDetails,
                                 isLoadingDetails = isLoadingGroupDetails,
                                 onSelectGroup = viewModel::loadGroupDetails,
-                                onDismissDetails = viewModel::clearGroupDetails
+                                onDismissDetails = viewModel::clearGroupDetails,
+                                onSelectPerson = viewModel::loadPersonProfile
                             )
                             AppModule.GRADES -> GradesScreen(
                                 grades = grades,
-                                syncInfo = syncInfo
+                                syncInfo = syncInfo,
+                                gradeDistribution = gradeDistribution,
+                                isLoadingDistribution = isLoadingGradeDistribution,
+                                onSelectGrade = viewModel::loadGradeDistribution,
+                                onDismissDistribution = viewModel::clearGradeDistribution
                             )
                             AppModule.TESTS -> TestsScreen(
                                 tests = tests,
@@ -221,6 +244,7 @@ class MainActivity : ComponentActivity() {
                             )
                             AppModule.ACCOUNT -> AccountScreen(
                                 authPrefs = viewModel.authPrefs,
+                                isUsosLoggedIn = isUsosLoggedIn,
                                 syncInfo = syncInfo,
                                 scheduleCount = schedule.size,
                                 gradesCount = grades.size,
@@ -308,6 +332,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+
+                selectedPersonProfile?.let { profile ->
+                    PersonProfileDialog(
+                        profile = profile,
+                        isLoading = isLoadingPersonProfile,
+                        onDismiss = viewModel::clearPersonProfile
+                    )
+                }
             }
         }
     }
@@ -361,5 +393,4 @@ private fun moduleIcon(mod: AppModule) = when (mod) {
     AppModule.BUILDINGS -> Icons.Default.Apartment
     AppModule.PROGRAMS -> Icons.Default.School
     AppModule.THESES -> Icons.Default.AccountBalance
-    AppModule.MAILING -> Icons.Default.Email
 }

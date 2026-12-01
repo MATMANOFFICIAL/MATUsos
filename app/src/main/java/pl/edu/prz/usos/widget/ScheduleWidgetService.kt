@@ -65,7 +65,8 @@ private class ScheduleRemoteViewsFactory(
         views.setTextViewText(R.id.tv_item_end, event.endTime)
         views.setTextViewText(R.id.tv_item_name, event.courseName)
 
-        val location = listOf(event.building, event.room).filter { it.isNotBlank() }.joinToString(", ")
+        val roomLabel = event.room.takeIf { it.isNotBlank() }?.let { "Sala $it" }
+        val location = listOfNotNull(roomLabel, event.building.takeIf { it.isNotBlank() }).joinToString(" • ")
         val details = listOf(event.classType, location).filter { it.isNotBlank() }.joinToString(" • ")
         views.setTextViewText(R.id.tv_item_details, details)
 

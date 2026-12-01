@@ -1,5 +1,10 @@
 package pl.edu.prz.usos.ui.screens
 
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +23,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
@@ -38,22 +46,42 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle as ComposeTextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import pl.edu.prz.usos.data.model.CourseGroupItem
 import pl.edu.prz.usos.data.model.GroupDetails
+import pl.edu.prz.usos.data.model.GroupPerson
+import pl.edu.prz.usos.data.model.PersonProfile
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.model.termSortKey
 import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
 import pl.edu.prz.usos.ui.theme.PrzGold
 import pl.edu.prz.usos.ui.theme.PrzTeal
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -62,10 +90,12 @@ import java.util.Locale
 fun GroupsScreen(
     groups: List<CourseGroupItem>,
     syncInfo: SyncInfo,
+    selectedGroup: CourseGroupItem? = null,
     groupDetails: GroupDetails? = null,
     isLoadingDetails: Boolean = false,
     onSelectGroup: (CourseGroupItem) -> Unit = {},
-    onDismissDetails: () -> Unit = {}
+    onDismissDetails: () -> Unit = {},
+    onSelectPerson: (GroupPerson) -> Unit = {}
 ) {
     val sortedTerms = remember(groups) {
         groups.map { it.termId }
@@ -77,7 +107,6 @@ fun GroupsScreen(
         listOf("Wszystkie") + sortedTerms
     }
     var selectedTerm by remember { mutableStateOf("Wszystkie") }
-    var selectedGroup by remember { mutableStateOf<CourseGroupItem?>(null) }
 
     val groupedByTerm = remember(groups, selectedTerm) {
         val base = if (selectedTerm == "Wszystkie") groups else groups.filter { it.termId == selectedTerm }
@@ -156,10 +185,7 @@ fun GroupsScreen(
                 items(termGroups, key = { it.id }) { group ->
                     GroupCard(
                         group = group,
-                        onClick = {
-                            selectedGroup = group
-                            onSelectGroup(group)
-                        }
+                        onClick = { onSelectGroup(group) }
                     )
                 }
             }
@@ -171,10 +197,8 @@ fun GroupsScreen(
             group = group,
             details = groupDetails,
             isLoading = isLoadingDetails,
-            onDismiss = {
-                selectedGroup = null
-                onDismissDetails()
-            }
+            onSelectPerson = onSelectPerson,
+            onDismiss = onDismissDetails
         )
     }
 }
@@ -257,11 +281,15 @@ private fun GroupDetailsDialog(
     group: CourseGroupItem,
     details: GroupDetails?,
     isLoading: Boolean,
+    onSelectPerson: (GroupPerson) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val lecturers = details?.lecturers?.takeIf { it.isNotEmpty() }
-        ?: group.lecturers.split(",").map { it.trim() }.filter { it.isNotBlank() }
-    val participants = details?.participants.orEmpty()
+    val lecturerProfiles = details?.lecturerProfiles?.takeIf { it.isNotEmpty() }
+        ?: (details?.lecturers?.takeIf { it.isNotEmpty() }
+            ?: group.lecturers.split(",").map { it.trim() }.filter { it.isNotBlank() })
+            .map { GroupPerson(id = "", displayName = it) }
+    val participantProfiles = details?.participantProfiles?.takeIf { it.isNotEmpty() }
+        ?: details?.participants.orEmpty().map { GroupPerson(id = "", displayName = it) }
     val classes = details?.upcomingClasses.orEmpty()
 
     AlertDialog(
@@ -313,11 +341,14 @@ private fun GroupDetailsDialog(
                     Spacer(Modifier.width(6.dp))
                     Text("Prowadzący", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
-                if (lecturers.isEmpty()) {
+                if (lecturerProfiles.isEmpty()) {
                     Text("Brak danych o prowadzących.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    lecturers.forEach { lec ->
-                        Text("• $lec", style = MaterialTheme.typography.bodySmall)
+                    lecturerProfiles.forEach { lec ->
+                        GroupPersonRow(
+                            person = lec,
+                            onClick = if (lec.id.isNotBlank()) ({ onSelectPerson(lec) }) else null
+                        )
                     }
                 }
 
@@ -369,11 +400,14 @@ private fun GroupDetailsDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("Członkowie grupy (${participants.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Członkowie grupy (${participantProfiles.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
-                if (participants.isNotEmpty()) {
-                    participants.forEachIndexed { idx, student ->
-                        Text("${idx + 1}. $student", style = MaterialTheme.typography.bodySmall)
+                if (participantProfiles.isNotEmpty()) {
+                    participantProfiles.forEach { student ->
+                        GroupPersonRow(
+                            person = student,
+                            onClick = if (student.id.isNotBlank()) ({ onSelectPerson(student) }) else null
+                        )
                     }
                 } else if (!isLoading) {
                     Text(
@@ -386,7 +420,7 @@ private fun GroupDetailsDialog(
                 if (!details?.description.isNullOrBlank()) {
                     HorizontalDivider()
                     Text("Opis grupy", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(details!!.description, style = MaterialTheme.typography.bodySmall)
+                    LinkifiedText(details!!.description, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -396,4 +430,238 @@ private fun GroupDetailsDialog(
             }
         }
     )
+}
+
+private val avatarBitmapCache = mutableMapOf<String, ImageBitmap>()
+
+@Composable
+private fun UsosAvatar(
+    photoUrl: String?,
+    displayName: String,
+    size: Dp
+) {
+    var bitmap by remember(photoUrl) { mutableStateOf(photoUrl?.let { avatarBitmapCache[it] }) }
+
+    LaunchedEffect(photoUrl) {
+        if (photoUrl.isNullOrBlank() || bitmap != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL(photoUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    instanceFollowRedirects = true
+                }
+                conn.inputStream.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            avatarBitmapCache[photoUrl] = loaded
+            bitmap = loaded
+        }
+    }
+
+    val initials = remember(displayName) {
+        displayName.split(" ")
+            .filter { it.isNotBlank() && it.first().isLetter() }
+            .take(2)
+            .map { it.first().uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "?" }
+    }
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!,
+            contentDescription = displayName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupPersonRow(
+    person: GroupPerson,
+    onClick: (() -> Unit)?
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 4.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        UsosAvatar(photoUrl = person.photoUrl, displayName = person.displayName, size = 34.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = person.displayName,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        if (onClick != null) {
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "Zobacz profil",
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun PersonProfileDialog(
+    profile: PersonProfile,
+    isLoading: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                UsosAvatar(photoUrl = profile.photoUrl, displayName = profile.displayName, size = 54.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(profile.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    val roleText = listOfNotNull(profile.staffStatus, profile.studentStatus).joinToString(" • ")
+                    if (roleText.isNotBlank()) {
+                        Text(roleText, style = MaterialTheme.typography.labelSmall, color = PrzGold)
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isLoading) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("Pobieranie profilu z USOS...", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                if (!profile.email.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${profile.email}"))
+                                runCatching { context.startActivity(intent) }
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp), tint = PrzGold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(profile.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                } else if (!isLoading) {
+                    Text(
+                        "Adres e-mail jest ukryty lub wymaga ponownego zalogowania w zakładce Konto.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (profile.programmes.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text("Kierunki studiów", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    profile.programmes.forEach { prog ->
+                        Text("• $prog", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                if (!profile.room.isNullOrBlank()) {
+                    HorizontalDivider()
+                    Text("Pokój: ${profile.room}", style = MaterialTheme.typography.bodySmall)
+                }
+
+                if (!profile.officeHours.isNullOrBlank()) {
+                    LinkifiedText("Konsultacje: ${profile.officeHours}", style = MaterialTheme.typography.bodySmall)
+                }
+
+                if (!profile.homepageUrl.isNullOrBlank()) {
+                    LinkifiedText("Strona: ${profile.homepageUrl}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Zamknij")
+            }
+        }
+    )
+}
+
+private val urlRegex = Regex("""(https?://[^\s<>]+|www\.[^\s<>]+)""")
+
+@Composable
+private fun LinkifiedText(
+    text: String,
+    style: ComposeTextStyle
+) {
+    val linkColor = MaterialTheme.colorScheme.primary
+    val annotated = remember(text, linkColor) {
+        buildAnnotatedString {
+            var lastIndex = 0
+            for (match in urlRegex.findAll(text)) {
+                val start = match.range.first
+                if (start > lastIndex) {
+                    append(text.substring(lastIndex, start))
+                }
+                val rawUrl = match.value
+                val cleanUrl = rawUrl.trimEnd('.', ',', ';', ')', ']')
+                val trailing = rawUrl.substring(cleanUrl.length)
+                val targetUrl = if (cleanUrl.startsWith("http", ignoreCase = true)) cleanUrl else "https://$cleanUrl"
+                withLink(
+                    LinkAnnotation.Url(
+                        url = targetUrl,
+                        styles = TextLinkStyles(
+                            style = SpanStyle(
+                                color = linkColor,
+                                textDecoration = TextDecoration.Underline
+                            )
+                        )
+                    )
+                ) {
+                    append(cleanUrl)
+                }
+                if (trailing.isNotEmpty()) append(trailing)
+                lastIndex = match.range.last + 1
+            }
+            if (lastIndex < text.length) {
+                append(text.substring(lastIndex))
+            }
+        }
+    }
+    Text(text = annotated, style = style)
 }
