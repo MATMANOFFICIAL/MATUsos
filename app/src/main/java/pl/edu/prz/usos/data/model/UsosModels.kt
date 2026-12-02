@@ -121,6 +121,48 @@ data class GroupDetails(
     val participantProfiles: List<GroupPerson> = emptyList()
 )
 
+data class BuildingSummary(
+    val id: String,
+    val name: String,
+    val profileUrl: String? = null
+)
+
+data class RoomSummary(
+    val id: String,
+    val number: String
+)
+
+data class BuildingDetails(
+    val id: String,
+    val name: String,
+    val campusName: String? = null,
+    val postalAddress: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val profileUrl: String? = null,
+    val rooms: List<RoomSummary> = emptyList()
+)
+
+data class RoomScheduleEntry(
+    val dateYmd: String,
+    val startTime: String,
+    val endTime: String,
+    val courseName: String,
+    val classType: String,
+    val groupNumber: String
+)
+
+data class RoomDetails(
+    val id: String,
+    val number: String,
+    val buildingName: String? = null,
+    val typeLabel: String? = null,
+    val attributes: List<Pair<String, String>> = emptyList(),
+    val schedule: List<RoomScheduleEntry> = emptyList(),
+    val webUrl: String,
+    val scheduleNote: String? = null
+)
+
 fun termSortKey(termId: String): Int {
     val yearMatch = Regex("""(\d{4})""").find(termId)
     val year = yearMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0

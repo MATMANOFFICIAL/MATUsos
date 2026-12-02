@@ -41,7 +41,7 @@ enum class AppModule(
     GRADES("grades", "Oceny", "Oceny, średnia i ECTS", null, ModulePlacement.TAB),
     TESTS("tests", "Sprawdziany", "Kolokwia, egzaminy i punkty", null, ModulePlacement.TAB),
     MORE("more", "Więcej", "Ekran z kafelkami usług", null, ModulePlacement.TAB, allowTile = false),
-    ACCOUNT("account", "Konto", "Ustawienia, sync i motyw", null, ModulePlacement.TAB, allowTile = false, canHide = false),
+    ACCOUNT("account", "Ustawienia", "Konto, sync i motyw", null, ModulePlacement.TAB, allowTile = false, canHide = false),
 
     CALENDAR("calendar", "Kalendarz akademicki", "Dni wolne, sesje i terminy PRz", "services/calendar/search", ModulePlacement.TILE),
     PAYMENTS("payments", "Płatności i czesne", "Należności, opłaty za warunek i akademik", "services/payments/user_payments", ModulePlacement.TILE),
@@ -90,6 +90,14 @@ class AppSettingsPreferences(context: Context) {
 
     private val _faculty = MutableStateFlow(loadFaculty())
     val faculty: StateFlow<PrzFaculty> = _faculty.asStateFlow()
+
+    private val _autoCheckUpdates = MutableStateFlow(prefs.getBoolean("auto_check_updates", true))
+    val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_check_updates", enabled).apply()
+        _autoCheckUpdates.value = enabled
+    }
 
     private fun loadFaculty(): PrzFaculty {
         val name = prefs.getString("selected_faculty", PrzFaculty.WEII.name)

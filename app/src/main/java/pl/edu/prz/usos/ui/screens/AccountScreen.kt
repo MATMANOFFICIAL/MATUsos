@@ -62,6 +62,8 @@ import pl.edu.prz.usos.data.local.PrzFaculty
 import pl.edu.prz.usos.data.local.SyncSettings
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.remote.AuthPreferences
+import pl.edu.prz.usos.data.remote.GitHubReleaseInfo
+import pl.edu.prz.usos.ui.AppUpdateState
 import pl.edu.prz.usos.ui.theme.AccentPalette
 import pl.edu.prz.usos.ui.theme.CustomBaseBg
 import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
@@ -110,7 +112,13 @@ fun AccountScreen(
     onUpdateNotification: (NotificationSettings.() -> NotificationSettings) -> Unit,
     syncSettings: SyncSettings,
     onUpdateSyncSettings: (SyncSettings.() -> SyncSettings) -> Unit,
-    onCheckNotificationsNow: () -> Unit
+    onCheckNotificationsNow: () -> Unit,
+    autoCheckUpdates: Boolean,
+    onAutoCheckUpdatesChange: (Boolean) -> Unit,
+    appUpdateState: AppUpdateState,
+    onCheckUpdatesNow: () -> Unit,
+    onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
+    onRetryInstallUpdate: () -> Unit
 ) {
     var baseUrl by remember { mutableStateOf(authPrefs.baseUrl) }
     var consumerKey by remember { mutableStateOf(authPrefs.consumerKey) }
@@ -520,6 +528,119 @@ fun AccountScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Dostosuj układ i kolejność")
+                    }
+                }
+            }
+
+            // GitHub auto-update card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text(
+                        "Aktualizacje (GitHub)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Zainstalowana wersja: v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    SettingSwitchRow(
+                        label = "Automatycznie sprawdzaj nowe wydania",
+                        checked = autoCheckUpdates,
+                        onCheckedChange = onAutoCheckUpdatesChange
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    when (appUpdateState) {
+                        is AppUpdateState.Checking -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("Sprawdzanie GitHub Releases...", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        is AppUpdateState.UpToDate -> {
+                            Text(
+                                "Masz najnowszą wersję (v${appUpdateState.currentVersion}).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PrzTeal
+                            )
+                        }
+                        is AppUpdateState.Available -> {
+                            Text(
+                                "Dostępna nowa wersja: ${appUpdateState.release.tagName} (${appUpdateState.release.apkName})",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PrzTeal
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = { onDownloadUpdate(appUpdateState.release) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Pobierz i zainstaluj ${appUpdateState.release.tagName}")
+                            }
+                        }
+                        is AppUpdateState.Downloading -> {
+                            val pct = (appUpdateState.progress * 100).toInt()
+                            Text(
+                                "Pobieranie ${appUpdateState.release.tagName}: $pct%",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { appUpdateState.progress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        is AppUpdateState.ReadyToInstall -> {
+                            Text(
+                                if (appUpdateState.needsPermission) {
+                                    "Zezwól aplikacji na instalację z nieznanych źródeł, a potem kliknij poniżej."
+                                } else {
+                                    "Pobrano ${appUpdateState.release.tagName}. Jeśli instalator nie otworzył się automatycznie, kliknij poniżej."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PrzTeal
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = onRetryInstallUpdate,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Zainstaluj ${appUpdateState.release.tagName}")
+                            }
+                        }
+                        is AppUpdateState.Error -> {
+                            Text(
+                                appUpdateState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        AppUpdateState.Idle -> Unit
+                    }
+
+                    if (appUpdateState !is AppUpdateState.Checking &&
+                        appUpdateState !is AppUpdateState.Downloading
+                    ) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = onCheckUpdatesNow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Sprawdź aktualizacje teraz")
+                        }
                     }
                 }
             }

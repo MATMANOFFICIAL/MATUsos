@@ -15,7 +15,8 @@
 
 ## Najważniejsze funkcje (Telefon `:app`)
 
-- **Pełna kopia lokalna (SQLite)**: plan zajęć, oceny, sprawdziany z punktacją oraz grupy zajęciowe są zapisywane lokalnie w bazie danych — aplikacja działa natychmiast i bez dostępu do internetu.
+- **Pełna kopia lokalna (SQLite + cache HTML)**: plan zajęć, oceny (w tym ECTS, średnia i rozkład ocen), sprawdziany z punktacją, grupy zajęciowe oraz Plan Ogólny są zapisywane lokalnie — aplikacja działa natychmiast i bez dostępu do internetu, a nieudane odświeżenie offline nie usuwa zapisanych danych.
+- **Odświeżanie przeciągnięciem (Pull-to-refresh)**: przeciągnięcie w dół/górę na dowolnym ekranie pobierającym dane odświeża wyłącznie bieżący widok.
 - **Podświetlanie aktualnie trwających zajęć**: w planie zajęć oraz na widżecie trwające teraz zajęcia są wyróżnione ramką i kolorem akcentu na podstawie zegara systemu.
 - **Widżet planu zajęć (Dark / Light Mode)**:
   - Korzysta wyłącznie z lokalnej bazy danych (działa offline).
@@ -28,14 +29,18 @@
   - Eksperymentalne wsparcie dla pozostałych wydziałów PRz (**WZ**, **WBMiL**, **WCh**, **WMT**, **WBIŚiA** — listy PDF/DOCX/XLS/USOSweb + podgląd w aplikacji).
   - Przydatne w wypadku gdy serwery USOS nie działają albo nie chcemy się logować.
 - **Kafelki usług USOS API („Więcej”)**:
-  - Kalendarz akademicki, Płatności i czesne, Ankiety studenckie, Aktualności PRz, Katalog przedmiotów, Katalog osób, Budynki i sale, Programy studiów, Prace dyplomowe, Poczta USOS.
+  - Kalendarz akademicki, Płatności i czesne, Ankiety studenckie, Aktualności PRz (z otwieraniem pełnej treści wpisów), Katalog przedmiotów (z listą startową przedmiotów), Katalog osób, Budynki i sale, Programy studiów, Prace dyplomowe, Poczta USOS — wszystkie otwierane jako pełne ekrany z klikalnymi linkami w komunikatach.
 - **Dowolny układ aplikacji**:
-  - W ustawieniach (**Konto → Dostosuj układ i kolejność**) możesz dla każdego modułu wybrać, czy ma być **Zakładką**, **Kafelkiem** w „Więcej” czy **Ukryty**, oraz dowolnie zmieniać ich kolejność.
+  - W ustawieniach (**Ustawienia → Dostosuj układ i kolejność**) możesz dla każdego modułu wybrać, czy ma być **Zakładką**, **Kafelkiem** w „Więcej” czy **Ukryty**, oraz dowolnie zmieniać ich kolejność.
 - **Inteligentne powiadomienia i synchronizacja**:
   - Konfigurowalny interwał synchronizacji w tle (`Wyłączona`, `15 min`, `30 min`, `1 godz.`, `3 godz.`, `6 godz.`), opcja **Tylko Wi‑Fi** oraz osobne przełączniki co synchronizować (*Plan*, *Oceny*, *Sprawdziany*, *Grupy*).
   - Osobne powiadomienia o **nowych ocenach**, **nowych sprawdzianach**, **zmianach w planie na najbliższe 2 tygodnie**, a także opcjonalne jednorazowe alerty o **awarii (downtime)** i **powrocie działania (uptime)** serwerów USOS PRz.
 - **Motywy kolorystyczne**:
   - **Systemowy / Jasny / Ciemny / AMOLED** (czysta czerń `#000000`) oraz **Własny** (niezależny wybór tła bazowego, paska górnego, koloru głównego i akcentu).
+
+- **Autoaktualizacja z GitHub Releases**: aplikacja automatycznie sprawdza nowe wydania na GitHubie (lub ręcznie w zakładce **Ustawienia**), pobiera `MATUsos.apk` z paskiem postępu i uruchamia instalator.
+- **Android Auto**:
+  - Wyświetlanie planu zajęć bezpośrednio w samochodzie z przełączaniem dni i wyróżnieniem aktualnie trwających zajęć (wymaga instalacji z parametrem źródła `com.android.vending`, np. przez KingInstaller lub `adb install -i "com.android.vending" -r MATUsos.apk`).
 
 ---
 
@@ -57,7 +62,7 @@
 ### Telefon
 1. Pobierz **`MATUsos.apk`** z zakładki [**Releases**](https://github.com/MATMANOFFICIAL/MATUsos/releases/latest).
 2. Zainstaluj na telefonie z Androidem 8.0+ (zezwól na instalację z nieznanych źródeł, jeśli system o to poprosi).
-3. W zakładce **Konto** możesz połączyć się przez oficjalne **USOS API PRz** (`usosapps.prz.edu.pl`), wkleić link **iCal (`.ics`)** z USOSweb albo zaimportować plan swojej grupy z **Planu Ogólnego**.
+3. W zakładce **Ustawienia** możesz połączyć się przez oficjalne **USOS API PRz** (`usosapps.prz.edu.pl`), wkleić link **iCal (`.ics`)** z USOSweb albo zaimportować plan swojej grupy z **Planu Ogólnego**.
 
 ### Zegarek Wear OS
 1. Pobierz **`MATUsos-wear.apk`** z zakładki [**Releases**](https://github.com/MATMANOFFICIAL/MATUsos/releases/latest).

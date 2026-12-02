@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudOff
@@ -26,12 +28,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +58,15 @@ import pl.edu.prz.usos.ui.theme.PrzNavy
 import pl.edu.prz.usos.ui.theme.PrzTeal
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GradesScreen(
     grades: List<GradeItem>,
     syncInfo: SyncInfo,
     gradeDistribution: CourseGradeDistribution? = null,
     isLoadingDistribution: Boolean = false,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onSelectGrade: (GradeItem) -> Unit = {},
     onDismissDistribution: () -> Unit = {}
 ) {
@@ -124,65 +131,76 @@ fun GradesScreen(
             }
         }
 
-        if (grades.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Brak zapisanych ocen w kopii lokalnej.\nZsynchronizuj z USOS PRz w zakładce Konto.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF607D8B),
-                    modifier = Modifier.padding(24.dp)
-                )
-            }
-            return
-        }
-
-        // Summary card
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceAround
-            ) {
-                SummaryStat("Średnia", if (numericGrades.isEmpty()) "—" else String.format(Locale.US, "%.2f", average))
-                SummaryStat("Liczba ocen", filteredGrades.size.toString())
-                SummaryStat("ECTS", if (totalEcts > 0) String.format(Locale.US, "%.0f", totalEcts) else "—")
-            }
-        }
-
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(terms) { term ->
-                FilterChip(
-                    selected = selectedTerm == term,
-                    onClick = { selectedTerm = term },
-                    label = { Text(term) }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        LazyColumn(
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(filteredGrades, key = { it.id }) { grade ->
-                GradeCard(
-                    grade = grade,
-                    onClick = {
-                        selectedGradeForDialog = grade
-                        onSelectGrade(grade)
+            if (grades.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Brak zapisanych ocen w kopii lokalnej.\nZsynchronizuj z USOS PRz w zakładce Ustawienia.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF607D8B),
+                        modifier = Modifier.padding(24.dp)
+                    )
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Summary card
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceAround
+                        ) {
+                            SummaryStat("Średnia", if (numericGrades.isEmpty()) "—" else String.format(Locale.US, "%.2f", average))
+                            SummaryStat("Liczba ocen", filteredGrades.size.toString())
+                            SummaryStat("ECTS", if (totalEcts > 0) String.format(Locale.US, "%.0f", totalEcts) else "—")
+                        }
                     }
-                )
+
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(terms) { term ->
+                            FilterChip(
+                                selected = selectedTerm == term,
+                                onClick = { selectedTerm = term },
+                                label = { Text(term) }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filteredGrades, key = { it.id }) { grade ->
+                            GradeCard(
+                                grade = grade,
+                                onClick = {
+                                    selectedGradeForDialog = grade
+                                    onSelectGrade(grade)
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

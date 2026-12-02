@@ -38,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +88,7 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupsScreen(
     groups: List<CourseGroupItem>,
@@ -93,6 +96,8 @@ fun GroupsScreen(
     selectedGroup: CourseGroupItem? = null,
     groupDetails: GroupDetails? = null,
     isLoadingDetails: Boolean = false,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onSelectGroup: (CourseGroupItem) -> Unit = {},
     onDismissDetails: () -> Unit = {},
     onSelectPerson: (GroupPerson) -> Unit = {}
@@ -139,54 +144,65 @@ fun GroupsScreen(
             }
         }
 
-        if (groups.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Brak zapisanych grup zajęciowych.\nZsynchronizuj z USOS PRz w zakładce Konto.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp)
-                )
-            }
-            return
-        }
-
-        if (terms.size > 2) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(terms) { term ->
-                    FilterChip(
-                        selected = selectedTerm == term,
-                        onClick = { selectedTerm = term },
-                        label = { Text(term) }
-                    )
-                }
-            }
-        } else {
-            Spacer(Modifier.height(8.dp))
-        }
-
-        LazyColumn(
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
-            groupedByTerm.forEach { (termId, termGroups) ->
-                item(key = "header_$termId") {
+            if (groups.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = "Semestr $termId",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
+                        text = "Brak zapisanych grup zajęciowych.\nZsynchronizuj z USOS PRz w zakładce Konto.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(24.dp)
                     )
                 }
-                items(termGroups, key = { it.id }) { group ->
-                    GroupCard(
-                        group = group,
-                        onClick = { onSelectGroup(group) }
-                    )
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (terms.size > 2) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(terms) { term ->
+                                FilterChip(
+                                    selected = selectedTerm == term,
+                                    onClick = { selectedTerm = term },
+                                    label = { Text(term) }
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        groupedByTerm.forEach { (termId, termGroups) ->
+                            item(key = "header_$termId") {
+                                Text(
+                                    text = "Semestr $termId",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
+                                )
+                            }
+                            items(termGroups, key = { it.id }) { group ->
+                                GroupCard(
+                                    group = group,
+                                    onClick = { onSelectGroup(group) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

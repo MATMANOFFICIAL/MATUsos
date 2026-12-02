@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import pl.edu.prz.usos.BuildConfig
 import pl.edu.prz.usos.data.local.AppSettingsPreferences
 import pl.edu.prz.usos.data.local.SyncSettings
 import pl.edu.prz.usos.data.local.UsosRepository
@@ -21,13 +22,27 @@ import pl.edu.prz.usos.data.model.termSortKey
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.TestItem
 import pl.edu.prz.usos.data.remote.AuthPreferences
+import pl.edu.prz.usos.data.remote.GitHubAppUpdater
+import pl.edu.prz.usos.data.remote.GitHubReleaseInfo
 import pl.edu.prz.usos.data.remote.IcalParser
 import pl.edu.prz.usos.data.remote.PeiClassItem
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
+import pl.edu.prz.usos.data.remote.PrzAcademicCalendarRepository
 import pl.edu.prz.usos.data.remote.UsosApiClient
 import pl.edu.prz.usos.notifications.UsosSyncWorker
+import java.io.File
 import java.time.LocalDate
 import java.util.UUID
+
+sealed class AppUpdateState {
+    data object Idle : AppUpdateState()
+    data object Checking : AppUpdateState()
+    data class UpToDate(val currentVersion: String) : AppUpdateState()
+    data class Available(val release: GitHubReleaseInfo, val showDialog: Boolean) : AppUpdateState()
+    data class Downloading(val release: GitHubReleaseInfo, val progress: Float) : AppUpdateState()
+    data class ReadyToInstall(val release: GitHubReleaseInfo, val apkFile: File, val needsPermission: Boolean) : AppUpdateState()
+    data class Error(val message: String) : AppUpdateState()
+}
 
 class UsosViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -42,8 +57,14 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
     val groups = repository.groups
     val syncInfo = repository.syncInfo
 
+    private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()
+
     init {
         UsosSyncWorker.schedulePeriodic(application)
+        if (settingsPrefs.autoCheckUpdates.value) {
+            checkForAppUpdates(manual = false)
+        }
     }
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
@@ -284,9 +305,22 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         currentWeekType: String
     ) {
         viewModelScope.launch {
-            val events = PeiGeneralTimetableParser.buildSemesterEvents(groupName, classes, currentWeekType)
+            val cal = runCatching { PrzAcademicCalendarRepository.fetchAndCache(getApplication()) }
+                .getOrElse {
+                    PrzAcademicCalendarRepository.loadCached(getApplication())
+                        ?: PrzAcademicCalendarRepository.getBuiltinFallback()
+                }
+            val today = LocalDate.now()
+            val resolvedWeekType = cal.weekTypeFor(today, currentWeekType, today)
+            val events = PeiGeneralTimetableParser.buildSemesterEvents(
+                groupName = groupName,
+                classes = classes,
+                currentWeekType = resolvedWeekType,
+                today = today,
+                calendar = cal
+            )
             repository.importPeiSchedule(events)
-            _statusMessage.value = "Zaimportowano ${events.size} zajęć grupy $groupName na bieżący semestr (aktualny tydzień: $currentWeekType)."
+            _statusMessage.value = "Zaimportowano ${events.size} zajęć grupy $groupName wg kalendarza PRz (${cal.academicYear}, tydzień: $resolvedWeekType)."
         }
     }
 
@@ -414,6 +448,62 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
                 _isSyncing.value = false
             }
         }
+    }
+
+    private fun runSingleModuleRefresh(moduleName: String, requireUsos: Boolean = true, block: suspend () -> String) {
+        if (_isSyncing.value) return
+        if (requireUsos && !authPrefs.isLoggedIn) {
+            _statusMessage.value = "Zaloguj się przez USOS PRz w zakładce Konto, aby odświeżyć $moduleName."
+            return
+        }
+        viewModelScope.launch {
+            _isSyncing.value = true
+            try {
+                _statusMessage.value = block()
+            } catch (e: Exception) {
+                _statusMessage.value = "Nie udało się odświeżyć ($moduleName): ${e.message}"
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
+
+    fun refreshScheduleOnly() {
+        val hasUsos = authPrefs.isLoggedIn
+        val hasIcal = authPrefs.icalUrl.isNotBlank()
+        if (!hasUsos && !hasIcal) {
+            _statusMessage.value = "Zaloguj się przez USOS PRz lub podaj link iCal w zakładce Konto."
+            return
+        }
+        runSingleModuleRefresh("plan zajęć", requireUsos = false) {
+            if (hasUsos) {
+                val sched = apiClient.fetchSchedule(daysBack = 7, daysForward = 49)
+                repository.saveSchedule("usos_api", sched)
+                "Odświeżono plan zajęć (${sched.size} zajęć)."
+            } else {
+                val events = IcalParser.fetchAndParse(authPrefs.icalUrl)
+                repository.saveSchedule("ical", events)
+                "Odświeżono plan zajęć z iCal (${events.size} zajęć)."
+            }
+        }
+    }
+
+    fun refreshGroupsOnly() = runSingleModuleRefresh("grupy") {
+        val groups = apiClient.fetchGroups()
+        repository.saveGroups(groups)
+        "Odświeżono grupy (${groups.size})."
+    }
+
+    fun refreshGradesOnly() = runSingleModuleRefresh("oceny") {
+        val grades = apiClient.fetchGrades()
+        repository.saveGrades(grades)
+        "Odświeżono oceny (${grades.size})."
+    }
+
+    fun refreshTestsOnly() = runSingleModuleRefresh("sprawdziany") {
+        val tests = apiClient.fetchTests()
+        repository.saveSyncedTests(tests)
+        "Odświeżono sprawdziany (${tests.size})."
     }
 
     private var lastAutoSyncAtMs: Long = 0L
@@ -551,5 +641,69 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
             repository.clearAllLocalData()
             _statusMessage.value = "Wyczyszczono lokalną kopię danych."
         }
+    }
+
+    fun checkForAppUpdates(manual: Boolean = true) {
+        if (_appUpdateState.value is AppUpdateState.Checking ||
+            _appUpdateState.value is AppUpdateState.Downloading
+        ) return
+        viewModelScope.launch {
+            if (manual) {
+                _appUpdateState.value = AppUpdateState.Checking
+            }
+            try {
+                val release = GitHubAppUpdater.fetchLatestRelease()
+                if (GitHubAppUpdater.isNewerVersion(release.tagName, BuildConfig.VERSION_NAME)) {
+                    _appUpdateState.value = AppUpdateState.Available(release = release, showDialog = true)
+                } else if (manual) {
+                    _appUpdateState.value = AppUpdateState.UpToDate(BuildConfig.VERSION_NAME)
+                }
+            } catch (e: Exception) {
+                if (manual) {
+                    _appUpdateState.value = AppUpdateState.Error(
+                        e.message ?: "Nie udało się sprawdzić aktualizacji"
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        val current = _appUpdateState.value
+        if (current is AppUpdateState.Available && current.showDialog) {
+            _appUpdateState.value = current.copy(showDialog = false)
+        }
+    }
+
+    fun downloadAndInstallUpdate(release: GitHubReleaseInfo) {
+        if (_appUpdateState.value is AppUpdateState.Downloading) return
+        viewModelScope.launch {
+            _appUpdateState.value = AppUpdateState.Downloading(release, 0f)
+            try {
+                val file = GitHubAppUpdater.downloadApk(
+                    context = getApplication(),
+                    downloadUrl = release.apkDownloadUrl,
+                    expectedSizeBytes = release.apkSizeBytes
+                ) { progress ->
+                    _appUpdateState.value = AppUpdateState.Downloading(release, progress)
+                }
+                val launched = GitHubAppUpdater.installApkOrRequestPermission(getApplication(), file)
+                _appUpdateState.value = AppUpdateState.ReadyToInstall(
+                    release = release,
+                    apkFile = file,
+                    needsPermission = !launched
+                )
+            } catch (e: Exception) {
+                _appUpdateState.value = AppUpdateState.Error(
+                    "Błąd pobierania aktualizacji: ${e.message ?: "nieznany błąd"}"
+                )
+            }
+        }
+    }
+
+    fun retryInstallDownloadedUpdate() {
+        val current = _appUpdateState.value as? AppUpdateState.ReadyToInstall ?: return
+        val launched = GitHubAppUpdater.installApkOrRequestPermission(getApplication(), current.apkFile)
+        _appUpdateState.value = current.copy(needsPermission = !launched)
     }
 }

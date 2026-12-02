@@ -14,8 +14,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.AccountBalance
@@ -56,6 +70,7 @@ import pl.edu.prz.usos.data.local.ModuleConfig
 import pl.edu.prz.usos.data.local.ModulePlacement
 import pl.edu.prz.usos.notifications.NotificationHelper
 import pl.edu.prz.usos.notifications.UsosSyncWorker
+import pl.edu.prz.usos.ui.AppUpdateState
 import pl.edu.prz.usos.ui.UsosViewModel
 import pl.edu.prz.usos.ui.screens.AccountScreen
 import pl.edu.prz.usos.ui.screens.GeneralScheduleScreen
@@ -140,6 +155,8 @@ class MainActivity : ComponentActivity() {
                 val notificationSettings by viewModel.settingsPrefs.notifications.collectAsState()
                 val syncSettings by viewModel.settingsPrefs.syncSettings.collectAsState()
                 val selectedFaculty by viewModel.settingsPrefs.faculty.collectAsState()
+                val autoCheckUpdates by viewModel.settingsPrefs.autoCheckUpdates.collectAsState()
+                val appUpdateState by viewModel.appUpdateState.collectAsState()
 
                 val visibleTabs = remember(modulesConfig) {
                     modulesConfig
@@ -193,6 +210,8 @@ class MainActivity : ComponentActivity() {
                                 selectedDate = selectedDate,
                                 allEvents = schedule,
                                 syncInfo = syncInfo,
+                                isRefreshing = isSyncing,
+                                onRefresh = viewModel::refreshScheduleOnly,
                                 onSelectDate = viewModel::selectDate,
                                 onShiftDate = viewModel::shiftDate,
                                 onAddManualClass = viewModel::addManualClass,
@@ -218,6 +237,8 @@ class MainActivity : ComponentActivity() {
                                 selectedGroup = selectedGroup,
                                 groupDetails = groupDetails,
                                 isLoadingDetails = isLoadingGroupDetails,
+                                isRefreshing = isSyncing,
+                                onRefresh = viewModel::refreshGroupsOnly,
                                 onSelectGroup = viewModel::loadGroupDetails,
                                 onDismissDetails = viewModel::clearGroupDetails,
                                 onSelectPerson = viewModel::loadPersonProfile
@@ -227,12 +248,16 @@ class MainActivity : ComponentActivity() {
                                 syncInfo = syncInfo,
                                 gradeDistribution = gradeDistribution,
                                 isLoadingDistribution = isLoadingGradeDistribution,
+                                isRefreshing = isSyncing,
+                                onRefresh = viewModel::refreshGradesOnly,
                                 onSelectGrade = viewModel::loadGradeDistribution,
                                 onDismissDistribution = viewModel::clearGradeDistribution
                             )
                             AppModule.TESTS -> TestsScreen(
                                 tests = tests,
                                 syncInfo = syncInfo,
+                                isRefreshing = isSyncing,
+                                onRefresh = viewModel::refreshTestsOnly,
                                 onAddManualTest = viewModel::addManualTest,
                                 onDeleteTest = viewModel::deleteTest
                             )
@@ -322,7 +347,13 @@ class MainActivity : ComponentActivity() {
                                         "Sprawdzanie statusu USOS i zmian w tle...",
                                         Toast.LENGTH_SHORT
                                     ).show()
-                                }
+                                },
+                                autoCheckUpdates = autoCheckUpdates,
+                                onAutoCheckUpdatesChange = viewModel.settingsPrefs::setAutoCheckUpdates,
+                                appUpdateState = appUpdateState,
+                                onCheckUpdatesNow = { viewModel.checkForAppUpdates(manual = true) },
+                                onDownloadUpdate = viewModel::downloadAndInstallUpdate,
+                                onRetryInstallUpdate = viewModel::retryInstallDownloadedUpdate
                             )
                             else -> MoreHubScreen(
                                 modulesConfig = listOf(ModuleConfig(activeModule, ModulePlacement.TILE)),
@@ -339,6 +370,51 @@ class MainActivity : ComponentActivity() {
                         isLoading = isLoadingPersonProfile,
                         onDismiss = viewModel::clearPersonProfile
                     )
+                }
+
+                when (val update = appUpdateState) {
+                    is AppUpdateState.Available -> if (update.showDialog) {
+                        AlertDialog(
+                            onDismissRequest = viewModel::dismissUpdateDialog,
+                            title = {
+                                Text(
+                                    "Dostępna aktualizacja ${update.release.tagName}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            text = {
+                                Column(
+                                    modifier = Modifier
+                                        .heightIn(max = 280.dp)
+                                        .verticalScroll(rememberScrollState())
+                                ) {
+                                    Text(
+                                        update.release.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (update.release.body.isNotBlank()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            update.release.body,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                Button(onClick = { viewModel.downloadAndInstallUpdate(update.release) }) {
+                                    Text("Pobierz i zainstaluj")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = viewModel::dismissUpdateDialog) {
+                                    Text("Później")
+                                }
+                            }
+                        )
+                    }
+                    else -> Unit
                 }
             }
         }

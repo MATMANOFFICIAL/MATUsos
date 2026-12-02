@@ -17,10 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
@@ -32,6 +35,9 @@ import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +47,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,17 +71,22 @@ import pl.edu.prz.usos.ui.theme.PrzNavy
 import pl.edu.prz.usos.ui.theme.PrzTeal
 import java.text.SimpleDateFormat
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleScreen(
     selectedDate: LocalDate,
     allEvents: List<ScheduleEvent>,
     syncInfo: SyncInfo,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onSelectDate: (LocalDate) -> Unit,
     onShiftDate: (Long) -> Unit,
     onAddManualClass: (
@@ -100,6 +113,7 @@ fun ScheduleScreen(
         selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
     var selectedEventForDetails by remember { mutableStateOf<ScheduleEvent?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
 
     Scaffold(
         floatingActionButton = {
@@ -157,6 +171,9 @@ fun ScheduleScreen(
                             }
                             IconButton(onClick = { onSelectDate(LocalDate.now()) }) {
                                 Icon(Icons.Default.Today, contentDescription = "Dziś", tint = header.content)
+                            }
+                            IconButton(onClick = { showDatePicker = true }) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = "Wybierz dzień z kalendarza", tint = header.content)
                             }
                             IconButton(onClick = { onShiftDate(7) }) {
                                 Icon(Icons.Default.ChevronRight, contentDescription = "Następny tydzień", tint = header.content)
@@ -231,36 +248,45 @@ fun ScheduleScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             )
 
-            if (dayEvents.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "Brak zajęć w tym dniu",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFF546E7A)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Dane pochodzą z lokalnej kopii offline.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF78909C)
-                        )
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) {
+                if (dayEvents.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "Brak zajęć w tym dniu",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFF546E7A)
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Dane pochodzą z lokalnej kopii offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF78909C)
+                            )
+                        }
                     }
-                }
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(dayEvents, key = { it.id }) { event ->
-                        ScheduleEventCard(
-                            event = event,
-                            onClick = { selectedEventForDetails = event },
-                            onDelete = { onDeleteEvent(event.id) }
-                        )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 84.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(dayEvents, key = { it.id }) { event ->
+                            ScheduleEventCard(
+                                event = event,
+                                onClick = { selectedEventForDetails = event },
+                                onDelete = { onDeleteEvent(event.id) }
+                            )
+                        }
                     }
                 }
             }
@@ -288,6 +314,30 @@ fun ScheduleScreen(
             onOpenLecturer = onOpenLecturer,
             onDismiss = { selectedEventForDetails = null }
         )
+    }
+
+    if (showDatePicker) {
+        val initMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val millis = datePickerState.selectedDateMillis
+                        if (millis != null) {
+                            onSelectDate(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                        }
+                        showDatePicker = false
+                    }
+                ) { Text("Wybierz") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Anuluj") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
     }
 }
 

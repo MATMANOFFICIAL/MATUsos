@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.edu.prz.usos.data.model.BuildingDetails
 import pl.edu.prz.usos.data.model.CourseGradeDistribution
 import pl.edu.prz.usos.data.model.CourseGroupItem
 import pl.edu.prz.usos.data.model.GradeDistributionBar
@@ -11,6 +12,9 @@ import pl.edu.prz.usos.data.model.GradeItem
 import pl.edu.prz.usos.data.model.GroupDetails
 import pl.edu.prz.usos.data.model.GroupPerson
 import pl.edu.prz.usos.data.model.PersonProfile
+import pl.edu.prz.usos.data.model.RoomDetails
+import pl.edu.prz.usos.data.model.RoomScheduleEntry
+import pl.edu.prz.usos.data.model.RoomSummary
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.TestItem
 import pl.edu.prz.usos.data.model.termSortKey
@@ -358,6 +362,292 @@ class UsosApiClient(private val auth: AuthPreferences) {
             if (code !in 200..299) throw IllegalStateException("HTTP $code: ${body.take(150)}")
             body
         }
+    }
+
+    private fun fetchPublicHtml(urlString: String): String {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 10000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MATUsos/1.0 (Android)")
+            setRequestProperty("Accept-Language", "pl-PL,pl;q=0.9")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        return conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+    }
+
+    private fun cleanHtmlText(rawHtml: String): String {
+        return rawHtml
+            .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""<li[^>]*>""", RegexOption.IGNORE_CASE), "\n• ")
+            .replace(Regex("""<[^>]+>"""), " ")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace(Regex("""[ \t\r]+"""), " ")
+            .replace(Regex(""" *\n *"""), "\n")
+            .replace(Regex("""\n{3,}"""), "\n\n")
+            .trim()
+    }
+
+    internal fun parseRoomsFromBuildingHtml(html: String): List<RoomSummary> {
+        val linkRegex = Regex(
+            """<a\b[^>]*href\s*=\s*["']([^"']*pokazSale[^"']*)["'][^>]*>(.*?)</a>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        val salaIdRegex = Regex("""sala_id=([^&"'\s#]+)""", RegexOption.IGNORE_CASE)
+        val rowRegex = Regex("""<tr\b[^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val cellRegex = Regex("""<(?:td|th)\b[^>]*>(.*?)</(?:td|th)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+        val genericLabels = setOf(
+            "plan zajęć", "plan zajec", "plan", "szczegóły", "szczegoly",
+            "pokaż", "pokaz", "zobacz", "więcej", "wiecej", "info"
+        )
+        fun isGeneric(text: String): Boolean = text.trim().lowercase() in genericLabels
+
+        val seen = linkedMapOf<String, RoomSummary>()
+
+        // Pass 1: parse table rows so we can associate room number cells with pokazSale links in the same row
+        for (rowMatch in rowRegex.findAll(html)) {
+            val rowHtml = rowMatch.groupValues[1]
+            val rowLinks = linkRegex.findAll(rowHtml).toList()
+            if (rowLinks.isEmpty()) continue
+            val cells = cellRegex.findAll(rowHtml)
+                .map { cleanHtmlText(it.groupValues[1]).replace("\n", " ").trim() }
+                .filter { it.isNotBlank() && !isGeneric(it) }
+                .toList()
+            for (linkMatch in rowLinks) {
+                val href = linkMatch.groupValues[1].replace("&amp;", "&")
+                val salaId = salaIdRegex.find(href)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                if (salaId.isBlank()) continue
+                val anchorText = cleanHtmlText(linkMatch.groupValues[2]).replace("\n", " ").trim()
+                val candidate = when {
+                    anchorText.isNotBlank() && !isGeneric(anchorText) -> anchorText
+                    cells.isNotEmpty() -> cells.first()
+                    else -> ""
+                }
+                if (candidate.isNotBlank()) {
+                    val existing = seen[salaId]
+                    if (existing == null || isGeneric(existing.number)) {
+                        seen[salaId] = RoomSummary(id = salaId, number = candidate)
+                    }
+                }
+            }
+        }
+
+        // Pass 2: fallback for any pokazSale links outside table rows (e.g. <li> or <div>)
+        for (match in linkRegex.findAll(html)) {
+            val href = match.groupValues[1].replace("&amp;", "&")
+            val salaId = salaIdRegex.find(href)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (salaId.isBlank()) continue
+            val label = cleanHtmlText(match.groupValues[2]).replace("\n", " ").trim()
+            if (label.isBlank() || isGeneric(label)) continue
+            val existing = seen[salaId]
+            if (existing == null || isGeneric(existing.number)) {
+                seen[salaId] = RoomSummary(id = salaId, number = label)
+            }
+        }
+
+        return seen.values.sortedWith(compareBy({ it.number.lowercase() }, { it.id }))
+    }
+
+    suspend fun fetchRoomsForBuilding(buildingId: String, profileUrl: String? = null): List<RoomSummary> = withContext(Dispatchers.IO) {
+        val resolvedProfileUrl = profileUrl?.takeIf { it.isNotBlank() } ?: runCatching {
+            val raw = fetchModuleJson(
+                "services/geo/building2",
+                mapOf("building_id" to buildingId, "fields" to "id|profile_url")
+            )
+            JSONObject(raw).optString("profile_url", "").trim().takeIf { it.isNotBlank() && it != "null" }
+        }.getOrNull()
+
+        val encodedId = OAuth1Signer.percentEncode(buildingId)
+        val candidateUrls = buildList {
+            if (resolvedProfileUrl != null) add(resolvedProfileUrl)
+            add("https://usos.prz.edu.pl/kontroler.php?_action=katalog2/jednostki/pokazBudynek&bud_kod=$encodedId")
+            add("https://usos.prz.edu.pl/kontroler.php?_action=katalog2/jednostki/pokazBudynek&budynek_id=$encodedId")
+            add("https://usos.prz.edu.pl/kontroler.php?_action=katalog2/jednostki/pokazBudynek&bud_id=$encodedId")
+        }.distinct()
+
+        for (url in candidateUrls) {
+            val parsed = runCatching { parseRoomsFromBuildingHtml(fetchPublicHtml(url)) }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return@withContext parsed
+        }
+        emptyList()
+    }
+
+    private fun parseRoomAttributesFromHtml(html: String): List<Pair<String, String>> {
+        val bodyHtml = Regex("""<body[^>]*>(.*)</body>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(html)?.groupValues?.getOrNull(1) ?: html
+        val cleanedBody = bodyHtml
+            .replace(Regex("""<script\b[^>]*>.*?</script>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+            .replace(Regex("""<style\b[^>]*>.*?</style>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+
+        val rowRegex = Regex("""<tr\b[^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val cellRegex = Regex("""<(?:td|th)\b[^>]*>(.*?)</(?:td|th)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+        val result = mutableListOf<Pair<String, String>>()
+        val seenLabels = mutableSetOf<String>()
+        for (rowMatch in rowRegex.findAll(cleanedBody)) {
+            val cells = cellRegex.findAll(rowMatch.groupValues[1]).map { cleanHtmlText(it.groupValues[1]) }.toList()
+            if (cells.size != 2) continue
+            val label = cells[0].trimEnd(':').trim()
+            val value = cells[1].trim()
+            if (label.isBlank() || value.isBlank()) continue
+            if (label.length > 50 || value.length > 600) continue
+            val lowLabel = label.lowercase()
+            if (lowLabel.contains("zaloguj") || lowLabel.contains("szukaj") || lowLabel.contains("język")) continue
+            if (seenLabels.add(lowLabel)) {
+                result.add(label to value)
+            }
+        }
+        return result
+    }
+
+    suspend fun fetchBuildingDetails(buildingId: String, fallbackName: String): BuildingDetails = withContext(Dispatchers.IO) {
+        val raw = runCatching {
+            fetchModuleJson(
+                "services/geo/building2",
+                mapOf(
+                    "building_id" to buildingId,
+                    "fields" to "id|name|profile_url|postal_address|campus_name|location"
+                )
+            )
+        }.getOrElse {
+            runCatching {
+                fetchModuleJson("services/geo/building2", mapOf("building_id" to buildingId))
+            }.getOrDefault("{}")
+        }
+
+        val obj = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        val name = extractLang(obj.optJSONObject("name"), fallbackName).ifBlank { fallbackName }
+        val campusName = extractLang(obj.optJSONObject("campus_name"), "").takeIf { it.isNotBlank() }
+        val postalAddress = obj.optString("postal_address", "").trim().takeIf { it.isNotBlank() && it != "null" }
+        val profileUrl = obj.optString("profile_url", "").trim().takeIf { it.isNotBlank() && it != "null" }
+        val locObj = obj.optJSONObject("location")
+        val lat = locObj?.optDouble("lat", Double.NaN)?.takeIf { !it.isNaN() }
+        val lon = locObj?.optDouble("long", Double.NaN)?.takeIf { !it.isNaN() }
+
+        val candidateUrls = buildList {
+            if (profileUrl != null) add(profileUrl)
+            add("https://usos.prz.edu.pl/kontroler.php?_action=katalog2/jednostki/pokazBudynek&budynek_id=${OAuth1Signer.percentEncode(buildingId)}")
+            add("https://usos.prz.edu.pl/kontroler.php?_action=katalog2/jednostki/pokazBudynek&bud_id=${OAuth1Signer.percentEncode(buildingId)}")
+        }.distinct()
+
+        var rooms: List<RoomSummary> = emptyList()
+        for (url in candidateUrls) {
+            val parsed = runCatching { parseRoomsFromBuildingHtml(fetchPublicHtml(url)) }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) {
+                rooms = parsed
+                break
+            }
+        }
+
+        BuildingDetails(
+            id = obj.optString("id", buildingId).ifBlank { buildingId },
+            name = name,
+            campusName = campusName,
+            postalAddress = postalAddress,
+            lat = lat,
+            lon = lon,
+            profileUrl = profileUrl ?: candidateUrls.firstOrNull(),
+            rooms = rooms
+        )
+    }
+
+    suspend fun fetchRoomDetails(roomId: String, fallbackNumber: String, buildingName: String?): RoomDetails = withContext(Dispatchers.IO) {
+        val webUrl = "https://usos.prz.edu.pl/kontroler.php?_action=katalog2/jednostki/pokazSale&sala_id=${OAuth1Signer.percentEncode(roomId)}"
+
+        val roomObj = runCatching {
+            JSONObject(fetchModuleJson("services/geo/room", mapOf("room_id" to roomId)))
+        }.getOrNull()
+        val number = roomObj?.optString("number", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" } ?: fallbackNumber
+        val bName = extractLang(roomObj?.optJSONObject("building_name"), "").takeIf { it.isNotBlank() } ?: buildingName
+        val typeLabel = when (roomObj?.optString("type", "")?.trim()?.uppercase()) {
+            "D" -> "Sala dydaktyczna"
+            "P" -> "Pokój pracowniczy"
+            else -> null
+        }
+
+        val attributes = runCatching {
+            parseRoomAttributesFromHtml(fetchPublicHtml(webUrl))
+        }.getOrDefault(emptyList())
+
+        val (schedule, scheduleNote) = fetchRoomScheduleInternal(roomId, LocalDate.now(), 7)
+
+        RoomDetails(
+            id = roomId,
+            number = number,
+            buildingName = bName,
+            typeLabel = typeLabel,
+            attributes = attributes,
+            schedule = schedule,
+            webUrl = webUrl,
+            scheduleNote = scheduleNote
+        )
+    }
+
+    suspend fun fetchRoomScheduleForDate(roomId: String, date: LocalDate): Pair<List<RoomScheduleEntry>, String?> =
+        withContext(Dispatchers.IO) {
+            fetchRoomScheduleInternal(roomId, date, 1)
+        }
+
+    private suspend fun fetchRoomScheduleInternal(
+        roomId: String,
+        startDate: LocalDate,
+        days: Int
+    ): Pair<List<RoomScheduleEntry>, String?> {
+        val startStr = startDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        var scheduleNote: String? = null
+        val schedule = runCatching {
+            val ttRaw = runCatching {
+                fetchModuleJson(
+                    "services/tt/room",
+                    mapOf(
+                        "room_id" to roomId,
+                        "start" to startStr,
+                        "days" to days.toString(),
+                        "fields" to "start_time|end_time|name|classtype_name|group_number"
+                    )
+                )
+            }.getOrElse {
+                fetchModuleJson(
+                    "services/tt/room",
+                    mapOf(
+                        "room_id" to roomId,
+                        "start" to startStr,
+                        "days" to days.toString()
+                    )
+                )
+            }
+            val arr = JSONArray(ttRaw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val startIso = item.optString("start_time", "")
+                    val endIso = item.optString("end_time", "")
+                    if (startIso.length < 16) continue
+                    add(
+                        RoomScheduleEntry(
+                            dateYmd = startIso.substring(0, 10),
+                            startTime = startIso.substring(11, 16),
+                            endTime = if (endIso.length >= 16) endIso.substring(11, 16) else startIso.substring(11, 16),
+                            courseName = extractLang(item.optJSONObject("name"), "Zajęcia"),
+                            classType = extractLang(item.optJSONObject("classtype_name"), ""),
+                            groupNumber = item.optString("group_number", "").trim().takeIf { it != "null" }.orEmpty()
+                        )
+                    )
+                }
+            }.sortedWith(compareBy({ it.dateYmd }, { it.startTime }))
+        }.getOrElse { err ->
+            scheduleNote = "Plan sali z USOS API niedostępny (${err.message?.take(60) ?: "błąd"})."
+            emptyList()
+        }
+        return schedule to scheduleNote
     }
 
     suspend fun fetchUserProfile(): UserProfile = withContext(Dispatchers.IO) {
@@ -763,14 +1053,67 @@ class UsosApiClient(private val auth: AuthPreferences) {
 
     suspend fun fetchTests(): List<TestItem> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val raw = signedGet(
-            "${auth.baseUrl}/services/crstests/participant",
-            emptyMap(),
-            auth.accessToken,
-            auth.accessTokenSecret
-        )
-        val obj = JSONObject(raw)
-        val testsObj = obj.optJSONObject("tests") ?: return@withContext emptyList()
+        fun parseParticipantTests(rawJson: String): LinkedHashMap<String, MutableList<JSONObject>> {
+            val map = linkedMapOf<String, MutableList<JSONObject>>()
+            val trimmed = rawJson.trim()
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val termId = item.optString("term_id", "").ifBlank { "default" }
+                    map.getOrPut(termId) { mutableListOf() }.add(item)
+                }
+                return map
+            }
+            val obj = JSONObject(trimmed)
+            val testsObj = obj.optJSONObject("tests")
+            val testsArr = obj.optJSONArray("tests")
+            if (testsObj != null) {
+                val tKeys = testsObj.keys()
+                while (tKeys.hasNext()) {
+                    val termId = tKeys.next()
+                    val arr = testsObj.optJSONArray(termId) ?: continue
+                    val list = map.getOrPut(termId) { mutableListOf() }
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { list.add(it) }
+                    }
+                }
+            } else if (testsArr != null) {
+                for (i in 0 until testsArr.length()) {
+                    val item = testsArr.optJSONObject(i) ?: continue
+                    val termId = item.optString("term_id", "").ifBlank { "default" }
+                    map.getOrPut(termId) { mutableListOf() }.add(item)
+                }
+            }
+            return map
+        }
+
+        val rawDefault = runCatching {
+            signedGet(
+                "${auth.baseUrl}/services/crstests/participant",
+                emptyMap(),
+                auth.accessToken,
+                auth.accessTokenSecret
+            )
+        }.getOrNull()
+
+        var testsByTerm = if (rawDefault != null) runCatching { parseParticipantTests(rawDefault) }.getOrDefault(linkedMapOf()) else linkedMapOf()
+        if (testsByTerm.isEmpty()) {
+            val rawAllTerms = runCatching {
+                signedGet(
+                    "${auth.baseUrl}/services/crstests/participant",
+                    mapOf("active_terms_only" to "false"),
+                    auth.accessToken,
+                    auth.accessTokenSecret
+                )
+            }.getOrNull()
+            if (rawAllTerms != null) {
+                testsByTerm = runCatching { parseParticipantTests(rawAllTerms) }.getOrDefault(linkedMapOf())
+            } else if (rawDefault == null) {
+                throw IllegalStateException("Brak odpowiedzi z /services/crstests/participant")
+            }
+        }
+        if (testsByTerm.isEmpty()) return@withContext emptyList()
 
         data class NodeMeta(
             val nodeId: String,
@@ -785,20 +1128,27 @@ class UsosApiClient(private val auth: AuthPreferences) {
         )
 
         val collectedNodes = mutableListOf<NodeMeta>()
-        val termKeys = testsObj.keys()
-        while (termKeys.hasNext()) {
-            val termId = termKeys.next()
-            val rootArr = testsObj.optJSONArray(termId) ?: continue
-            for (i in 0 until rootArr.length()) {
-                val rootObj = rootArr.optJSONObject(i) ?: continue
-                val rootNodeId = rootObj.optString("node_id", "").ifBlank { rootObj.optString("id", "") }
+        for ((termId, rootList) in testsByTerm) {
+            for (rootObj in rootList) {
+                val rootNodeObj = rootObj.optJSONObject("root") ?: rootObj
+                val rootNodeId = rootNodeObj.optString("node_id", "")
+                    .ifBlank { rootNodeObj.optString("id", "") }
+                    .ifBlank { rootObj.optString("root_node_id", "") }
+                    .ifBlank { rootObj.optString("node_id", "") }
+                    .ifBlank { rootObj.optString("id", "") }
                 if (rootNodeId.isBlank()) continue
-                val courseObj = rootObj.optJSONObject("course_edition")
-                val courseId = courseObj?.optString("course_id", "") ?: ""
-                val courseName = extractLang(courseObj?.optJSONObject("course_name"), courseId.ifBlank { "Przedmiot" })
-                val rootTitle = extractLang(rootObj.optJSONObject("name"), "Sprawdzian")
-                val rootDesc = extractLang(rootObj.optJSONObject("description"), "")
+                val courseObj = rootObj.optJSONObject("course_edition") ?: rootObj.optJSONObject("course")
+                val courseId = courseObj?.optString("course_id", "")
+                    ?.ifBlank { courseObj.optString("id", "") }
+                    .orEmpty()
+                val courseName = extractLang(courseObj?.optJSONObject("course_name"), "")
+                    .ifBlank { extractLang(courseObj?.optJSONObject("name"), courseId.ifBlank { "Przedmiot" }) }
+                val rootTitle = extractLang(rootNodeObj.optJSONObject("name"), "")
+                    .ifBlank { extractLang(rootObj.optJSONObject("name"), "Sprawdzian") }
+                val rootDesc = extractLang(rootNodeObj.optJSONObject("description"), "")
+                    .ifBlank { extractLang(rootObj.optJSONObject("description"), "") }
 
+                var treeError: String? = null
                 val treeObj = runCatching {
                     val nodeRaw = signedGet(
                         "${auth.baseUrl}/services/crstests/node",
@@ -810,7 +1160,23 @@ class UsosApiClient(private val auth: AuthPreferences) {
                         auth.accessTokenSecret
                     )
                     JSONObject(nodeRaw)
-                }.getOrNull()
+                }.getOrElse { err1 ->
+                    runCatching {
+                        val rootRaw = signedGet(
+                            "${auth.baseUrl}/services/crstests/root_node",
+                            mapOf(
+                                "node_id" to rootNodeId,
+                                "fields" to "node_id|name|description|subnodes"
+                            ),
+                            auth.accessToken,
+                            auth.accessTokenSecret
+                        )
+                        JSONObject(rootRaw)
+                    }.getOrElse { err2 ->
+                        treeError = err2.message ?: err1.message
+                        null
+                    }
+                }
 
                 val leafNodes = mutableListOf<NodeMeta>()
                 if (treeObj != null) {
@@ -861,6 +1227,10 @@ class UsosApiClient(private val auth: AuthPreferences) {
                 if (leafNodes.isNotEmpty()) {
                     collectedNodes.addAll(leafNodes)
                 } else {
+                    val fallbackDesc = rootDesc.ifBlank {
+                        if (treeError != null) "Szczegóły sprawdzianu chwilowo niedostępne po stronie serwera USOS PRz."
+                        else ""
+                    }
                     collectedNodes.add(
                         NodeMeta(
                             nodeId = rootNodeId,
@@ -871,7 +1241,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
                             title = rootTitle,
                             type = "Sprawdzian",
                             maxPoints = null,
-                            description = rootDesc
+                            description = fallbackDesc
                         )
                     )
                 }
@@ -885,74 +1255,99 @@ class UsosApiClient(private val auth: AuthPreferences) {
 
         val pointsByNode = mutableMapOf<String, PointInfo>()
         val gradesByNode = mutableMapOf<String, GradeInfo>()
-        val allNodeIds = collectedNodes.map { it.nodeId }.distinct()
 
-        for (chunk in allNodeIds.chunked(50)) {
-            val idsParam = chunk.joinToString("|")
-            runCatching {
-                val pRaw = signedGet(
-                    "${auth.baseUrl}/services/crstests/user_points",
-                    mapOf("node_ids" to idsParam),
-                    auth.accessToken,
-                    auth.accessTokenSecret
-                ).trim()
-                fun handlePointObj(nId: String, p: JSONObject) {
-                    if (nId.isBlank()) return
-                    val pts = if (p.has("points") && !p.isNull("points")) p.optDouble("points").takeIf { !it.isNaN() } else null
-                    pointsByNode[nId] = PointInfo(
-                        points = pts,
-                        comment = p.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
-                        lastChanged = p.optString("last_changed", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
-                    )
-                }
-                if (pRaw.startsWith("[")) {
-                    val pArr = JSONArray(pRaw)
-                    for (i in 0 until pArr.length()) {
-                        val p = pArr.optJSONObject(i) ?: continue
-                        handlePointObj(p.optString("node_id", ""), p)
-                    }
-                } else if (pRaw.startsWith("{")) {
-                    val pObj = JSONObject(pRaw)
-                    val keys = pObj.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val p = pObj.optJSONObject(key) ?: continue
-                        handlePointObj(p.optString("node_id", key).ifBlank { key }, p)
-                    }
-                }
-            }
+        fun handlePointObj(nId: String, p: JSONObject) {
+            if (nId.isBlank()) return
+            val pts = if (p.has("points") && !p.isNull("points")) p.optDouble("points").takeIf { !it.isNaN() } else null
+            pointsByNode[nId] = PointInfo(
+                points = pts,
+                comment = p.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }
+                    ?: p.optString("public_comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                lastChanged = p.optString("last_changed", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            )
+        }
 
-            runCatching {
-                val gRaw = signedGet(
-                    "${auth.baseUrl}/services/crstests/user_grades",
-                    mapOf("node_ids" to idsParam),
-                    auth.accessToken,
-                    auth.accessTokenSecret
-                ).trim()
-                fun handleGradeObj(nId: String, g: JSONObject) {
-                    if (nId.isBlank()) return
-                    val gradeObj = g.optJSONObject("grade")
-                    val symbol = gradeObj?.optString("symbol", "")?.takeIf { it.isNotBlank() && it != "null" }
-                        ?: g.optString("grade", "").takeIf { it.isNotBlank() && it != "null" }
-                    gradesByNode[nId] = GradeInfo(
-                        symbol = symbol,
-                        comment = g.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
-                        lastChanged = g.optString("last_changed", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
-                    )
-                }
-                if (gRaw.startsWith("[")) {
-                    val gArr = JSONArray(gRaw)
-                    for (i in 0 until gArr.length()) {
-                        val g = gArr.optJSONObject(i) ?: continue
-                        handleGradeObj(g.optString("node_id", ""), g)
+        fun handleGradeObj(nId: String, g: JSONObject) {
+            if (nId.isBlank()) return
+            val gradeObj = g.optJSONObject("grade") ?: g.optJSONObject("grade_value")
+            val symbol = gradeObj?.optString("symbol", "")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: g.optString("grade", "").takeIf { it.isNotBlank() && it != "null" }
+            gradesByNode[nId] = GradeInfo(
+                symbol = symbol,
+                comment = g.optString("public_comment", "").takeIf { it.isNotBlank() && it != "null" }
+                    ?: g.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                lastChanged = g.optString("last_changed", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            )
+        }
+
+        for ((_, treeNodes) in collectedNodes.groupBy { it.rootId }) {
+            val treeNodeIds = treeNodes.map { it.nodeId }.distinct()
+            for (chunk in treeNodeIds.chunked(50)) {
+                val idsParam = chunk.joinToString("|")
+                val batchPointsOk = runCatching {
+                    val pRaw = signedGet(
+                        "${auth.baseUrl}/services/crstests/user_points",
+                        mapOf("node_ids" to idsParam),
+                        auth.accessToken,
+                        auth.accessTokenSecret
+                    ).trim()
+                    if (pRaw.startsWith("[")) {
+                        val pArr = JSONArray(pRaw)
+                        for (i in 0 until pArr.length()) {
+                            val p = pArr.optJSONObject(i) ?: continue
+                            handlePointObj(p.optString("node_id", ""), p)
+                        }
+                    } else if (pRaw.startsWith("{")) {
+                        val pObj = JSONObject(pRaw)
+                        val keys = pObj.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val p = pObj.optJSONObject(key) ?: continue
+                            handlePointObj(p.optString("node_id", key).ifBlank { key }, p)
+                        }
                     }
-                } else if (gRaw.startsWith("{")) {
-                    val gObj = JSONObject(gRaw)
-                    val keys = gObj.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val g = gObj.optJSONObject(key) ?: continue
-                        handleGradeObj(g.optString("node_id", key).ifBlank { key }, g)
+                }.isSuccess
+
+                if (!batchPointsOk) {
+                    for (nid in chunk) {
+                        runCatching {
+                            val pRaw = signedGet(
+                                "${auth.baseUrl}/services/crstests/user_points",
+                                mapOf("node_id" to nid),
+                                auth.accessToken,
+                                auth.accessTokenSecret
+                            ).trim()
+                            if (pRaw.startsWith("{")) {
+                                val p = JSONObject(pRaw)
+                                if (p.has("points") || p.has("comment") || p.has("node_id")) {
+                                    handlePointObj(p.optString("node_id", nid).ifBlank { nid }, p)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                runCatching {
+                    val gRaw = signedGet(
+                        "${auth.baseUrl}/services/crstests/user_grades",
+                        mapOf("node_ids" to idsParam),
+                        auth.accessToken,
+                        auth.accessTokenSecret
+                    ).trim()
+                    if (gRaw.startsWith("[")) {
+                        val gArr = JSONArray(gRaw)
+                        for (i in 0 until gArr.length()) {
+                            val g = gArr.optJSONObject(i) ?: continue
+                            handleGradeObj(g.optString("node_id", ""), g)
+                        }
+                    } else if (gRaw.startsWith("{")) {
+                        val gObj = JSONObject(gRaw)
+                        val keys = gObj.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val g = gObj.optJSONObject(key) ?: continue
+                            handleGradeObj(g.optString("node_id", key).ifBlank { key }, g)
+                        }
                     }
                 }
             }

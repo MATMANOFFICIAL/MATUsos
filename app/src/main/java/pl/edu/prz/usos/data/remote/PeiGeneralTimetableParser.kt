@@ -113,9 +113,17 @@ object PeiGeneralTimetableParser {
         val html = if (!forceRefresh && cacheFile.exists() && cacheFile.length() > 1000L) {
             cacheFile.readText(Charsets.UTF_8)
         } else {
-            val downloaded = downloadHtml(url)
-            cacheFile.writeText(downloaded, Charsets.UTF_8)
-            downloaded
+            runCatching {
+                val downloaded = downloadHtml(url)
+                cacheFile.writeText(downloaded, Charsets.UTF_8)
+                downloaded
+            }.getOrElse { err ->
+                if (cacheFile.exists() && cacheFile.length() > 1000L) {
+                    cacheFile.readText(Charsets.UTF_8)
+                } else {
+                    throw err
+                }
+            }
         }
         parseIndex(html)
     }
@@ -290,18 +298,20 @@ object PeiGeneralTimetableParser {
         groupName: String,
         classes: List<PeiClassItem>,
         currentWeekType: String,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        calendar: PrzAcademicCalendarData? = null
     ): List<ScheduleEvent> {
         if (classes.isEmpty()) return emptyList()
         val now = System.currentTimeMillis()
         val fmt = DateTimeFormatter.ISO_LOCAL_DATE
 
-        val (semStart, semEnd) = if (today.monthValue >= 9 || today.monthValue <= 2) {
-            val startYear = if (today.monthValue >= 9) today.year else today.year - 1
-            LocalDate.of(startYear, 10, 1) to LocalDate.of(startYear + 1, 2, 28)
-        } else {
-            LocalDate.of(today.year, 2, 20) to LocalDate.of(today.year, 6, 30)
-        }
+        val (semStart, semEnd) = calendar?.semesterBoundsFor(today)
+            ?: if (today.monthValue >= 9 || today.monthValue <= 2) {
+                val startYear = if (today.monthValue >= 9) today.year else today.year - 1
+                LocalDate.of(startYear, 10, 1) to LocalDate.of(startYear + 1, 2, 28)
+            } else {
+                LocalDate.of(today.year, 2, 20) to LocalDate.of(today.year, 6, 30)
+            }
 
         val effectiveStart = maxOf(semStart, today.minusDays(14))
         val effectiveEnd = if (effectiveStart.isAfter(semEnd)) today.plusDays(90) else semEnd
@@ -313,11 +323,16 @@ object PeiGeneralTimetableParser {
         var d = effectiveStart
         while (!d.isAfter(effectiveEnd)) {
             val dow = d.dayOfWeek.value // 1=Mon .. 7=Sun
-            if (dow in 1..5) {
+            val canTeach = dow in 1..5 && (calendar == null || calendar.isTeachingDay(d))
+            if (canTeach) {
                 val dayIdx = dow - 1
-                val dMonday = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                val weekDelta = abs(ChronoUnit.WEEKS.between(currentMonday, dMonday))
-                val weekForDate = if (weekDelta % 2L == 0L) currentWeekType else otherWeek
+                val weekForDate = if (calendar != null) {
+                    calendar.weekTypeFor(d, currentWeekType, today)
+                } else {
+                    val dMonday = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    val weekDelta = abs(ChronoUnit.WEEKS.between(currentMonday, dMonday))
+                    if (weekDelta % 2L == 0L) currentWeekType else otherWeek
+                }
                 val ymd = d.format(fmt)
 
                 classes.filter { it.dayIndex == dayIdx && it.weekType == weekForDate }

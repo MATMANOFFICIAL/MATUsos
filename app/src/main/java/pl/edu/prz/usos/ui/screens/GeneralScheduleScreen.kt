@@ -172,6 +172,20 @@ fun GeneralScheduleScreen(
 
     var selectedWeek by remember { mutableStateOf("A") }
     var currentWeekType by remember { mutableStateOf(prefs.getString("current_week_type", "A") ?: "A") }
+
+    LaunchedEffect(Unit) {
+        val cal = runCatching {
+            pl.edu.prz.usos.data.remote.PrzAcademicCalendarRepository.fetchAndCache(context)
+        }.getOrNull()
+        val mondayKey = LocalDate.now()
+            .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            .format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
+        val detected = cal?.weekTypeByMonday?.get(mondayKey)
+        if (detected == "A" || detected == "B") {
+            currentWeekType = detected
+            prefs.edit().putString("current_week_type", detected).apply()
+        }
+    }
     var selectedDay by remember {
         val dow = LocalDate.now().dayOfWeek
         val idx = when (dow) {
@@ -201,8 +215,11 @@ fun GeneralScheduleScreen(
                         errorMsg = "Nie znaleziono plików ani linków na stronie wydziału."
                     }
                 } catch (e: Exception) {
-                    errorMsg = e.message ?: "Błąd pobierania strony wydziału"
-                    scrapedItems = emptyList()
+                    if (scrapedItems.isNotEmpty()) {
+                        errorMsg = "Brak internetu — używam zapisanej kopii (${e.message ?: "błąd sieci"})"
+                    } else {
+                        errorMsg = e.message ?: "Błąd pobierania strony wydziału"
+                    }
                 } finally {
                     isLoading = false
                 }
@@ -260,9 +277,13 @@ fun GeneralScheduleScreen(
                     }
                 } else emptyList()
             } catch (e: Exception) {
-                errorMsg = e.message ?: "Nie udało się pobrać planu ogólnego"
-                parsedIndex = null
-                groupClasses = emptyList()
+                if (parsedIndex != null && groupClasses.isNotEmpty()) {
+                    errorMsg = "Brak internetu — wyświetlono zapisaną kopię lokalną."
+                } else {
+                    errorMsg = e.message ?: "Nie udało się pobrać planu ogólnego"
+                    parsedIndex = null
+                    groupClasses = emptyList()
+                }
             } finally {
                 isLoading = false
             }
