@@ -6,6 +6,8 @@ import android.net.Uri
 import android.text.Html
 import android.text.style.URLSpan
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,12 +20,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,10 +38,12 @@ import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Class
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Grade
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.People
@@ -48,6 +54,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,6 +73,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -86,10 +94,14 @@ import pl.edu.prz.usos.data.local.AppModule
 import pl.edu.prz.usos.data.local.ModuleConfig
 import pl.edu.prz.usos.data.local.ModulePlacement
 import pl.edu.prz.usos.data.local.PrzFaculty
+import pl.edu.prz.usos.data.local.UsosRepository
 import pl.edu.prz.usos.data.model.BuildingDetails
 import pl.edu.prz.usos.data.model.BuildingSummary
+import pl.edu.prz.usos.data.model.GroupPerson
 import pl.edu.prz.usos.data.model.RoomDetails
 import pl.edu.prz.usos.data.remote.AuthPreferences
+import pl.edu.prz.usos.data.remote.KrkKartaDetails
+import pl.edu.prz.usos.data.remote.KrkSyllabusRepository
 import pl.edu.prz.usos.data.remote.PrzAcademicCalendarData
 import pl.edu.prz.usos.data.remote.PrzAcademicCalendarRepository
 import pl.edu.prz.usos.data.remote.UsosApiClient
@@ -99,13 +111,17 @@ import pl.edu.prz.usos.ui.theme.PrzGoldLight
 import pl.edu.prz.usos.ui.theme.PrzNavy
 import java.io.File
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun MoreHubScreen(
     modulesConfig: List<ModuleConfig>,
     authPrefs: AuthPreferences,
     selectedFaculty: PrzFaculty = PrzFaculty.WEII,
+    repository: UsosRepository? = null,
+    onSelectPerson: (GroupPerson) -> Unit = {},
     onOpenCoreModule: (AppModule) -> Unit
 ) {
     val visibleTiles = remember(modulesConfig) {
@@ -113,11 +129,46 @@ fun MoreHubScreen(
     }
     var activeApiTile by remember { mutableStateOf<AppModule?>(null) }
     var showBuildingsScreen by remember { mutableStateOf(false) }
+    var showBuildingsMapScreen by remember { mutableStateOf(false) }
+    var showStudyProgramsScreen by remember { mutableStateOf(false) }
+    var initialBuildingForRooms by remember { mutableStateOf<BuildingSummary?>(null) }
+    var pendingCourseOpen by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     if (showBuildingsScreen) {
         BuildingsAndRoomsScreen(
             authPrefs = authPrefs,
-            onBack = { showBuildingsScreen = false }
+            initialBuilding = initialBuildingForRooms,
+            onBack = {
+                showBuildingsScreen = false
+                initialBuildingForRooms = null
+            }
+        )
+        return
+    }
+
+    if (showBuildingsMapScreen) {
+        BuildingsMapScreen(
+            authPrefs = authPrefs,
+            onOpenBuildingRooms = { bId, bName ->
+                initialBuildingForRooms = BuildingSummary(id = bId, name = bName)
+                showBuildingsMapScreen = false
+                showBuildingsScreen = true
+            },
+            onBack = { showBuildingsMapScreen = false }
+        )
+        return
+    }
+
+    if (showStudyProgramsScreen) {
+        StudyProgramsScreen(
+            authPrefs = authPrefs,
+            initialFaculty = selectedFaculty,
+            onOpenCourseFromPlan = { courseName, kartaUrl ->
+                pendingCourseOpen = courseName to kartaUrl
+                showStudyProgramsScreen = false
+                activeApiTile = AppModule.COURSES
+            },
+            onBack = { showStudyProgramsScreen = false }
         )
         return
     }
@@ -127,7 +178,14 @@ fun MoreHubScreen(
             tile = tile,
             authPrefs = authPrefs,
             selectedFaculty = selectedFaculty,
-            onBack = { activeApiTile = null }
+            repository = repository,
+            onSelectPerson = onSelectPerson,
+            initialCoursePair = if (tile == AppModule.COURSES) pendingCourseOpen else null,
+            onConsumeInitialCourse = { pendingCourseOpen = null },
+            onBack = {
+                activeApiTile = null
+                pendingCourseOpen = null
+            }
         )
         return
     }
@@ -171,6 +229,8 @@ fun MoreHubScreen(
                         onClick = {
                             when {
                                 tile == AppModule.BUILDINGS -> showBuildingsScreen = true
+                                tile == AppModule.BUILDINGS_MAP -> showBuildingsMapScreen = true
+                                tile == AppModule.PROGRAMS -> showStudyProgramsScreen = true
                                 tile.apiPath == null -> onOpenCoreModule(tile)
                                 else -> activeApiTile = tile
                             }
@@ -231,6 +291,10 @@ private fun MoreTileDetailScreen(
     tile: AppModule,
     authPrefs: AuthPreferences,
     selectedFaculty: PrzFaculty,
+    repository: UsosRepository? = null,
+    onSelectPerson: (GroupPerson) -> Unit = {},
+    initialCoursePair: Pair<String, String>? = null,
+    onConsumeInitialCourse: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -245,6 +309,7 @@ private fun MoreTileDetailScreen(
     var selectedCourse by remember { mutableStateOf<CourseDetails?>(null) }
     var newsItems by remember { mutableStateOf<List<NewsArticleItem>>(emptyList()) }
     var selectedNews by remember { mutableStateOf<NewsArticleItem?>(null) }
+    var selectedThesis by remember { mutableStateOf<ThesisDetailsItem?>(null) }
     var calendarData by remember { mutableStateOf<PrzAcademicCalendarData?>(null) }
     var buildingItems by remember { mutableStateOf<List<BuildingSummary>>(emptyList()) }
     var selectedBuilding by remember { mutableStateOf<BuildingDetails?>(null) }
@@ -252,7 +317,7 @@ private fun MoreTileDetailScreen(
     var roomFilter by remember { mutableStateOf("") }
     var isOfflineCache by remember { mutableStateOf(false) }
 
-    val needsSearch = tile == AppModule.COURSES || tile == AppModule.PEOPLE
+    val needsSearch = tile == AppModule.COURSES || tile == AppModule.PEOPLE || tile == AppModule.THESES
 
     fun applyRawResponse(raw: String) {
         if (tile == AppModule.COURSES) {
@@ -374,16 +439,104 @@ private fun MoreTileDetailScreen(
             }
             val cacheFile = File(context.filesDir, "tile_cache_${tile.id}.txt")
             try {
-                val params = buildParamsForTile(tile, query, selectedFaculty).toMutableMap()
-                if (tile == AppModule.THESES && authPrefs.isLoggedIn && !params.containsKey("user_id")) {
-                    val userRaw = apiClient.fetchModuleJson("services/users/user", mapOf("fields" to "id"))
-                    val uid = JSONObject(userRaw).optString("id", "").trim()
-                    if (uid.isNotBlank()) params["user_id"] = uid
+                val raw = if (tile == AppModule.THESES) {
+                    val thesisFields = "id|type|title|authors[id|first_name|last_name]|supervisors[id|first_name|last_name]"
+                    val trimmedQuery = query.trim()
+                    if (trimmedQuery.isNotBlank()) {
+                        apiClient.fetchModuleJson(
+                            "services/theses/search",
+                            mapOf(
+                                "lang" to "pl",
+                                "query" to trimmedQuery,
+                                "num" to "20",
+                                "fields" to "items[thesis[$thesisFields]|match]"
+                            )
+                        )
+                    } else {
+                        val userRaw = if (authPrefs.isLoggedIn) {
+                            runCatching {
+                                val uRaw = apiClient.fetchModuleJson("services/users/user", mapOf("fields" to "id"))
+                                val uid = JSONObject(uRaw).optString("id", "").trim()
+                                if (uid.isNotBlank()) {
+                                    apiClient.fetchModuleJson(
+                                        "services/theses/user",
+                                        mapOf(
+                                            "user_id" to uid,
+                                            "fields" to "authored_theses[$thesisFields]|supervised_theses[$thesisFields]"
+                                        )
+                                    )
+                                } else null
+                            }.getOrNull()
+                        } else null
+
+                        val hasUserTheses = userRaw != null && runCatching {
+                            val obj = JSONObject(userRaw)
+                            (obj.optJSONArray("authored_theses")?.length() ?: 0) > 0 ||
+                                (obj.optJSONArray("supervised_theses")?.length() ?: 0) > 0
+                        }.getOrDefault(false)
+
+                        if (hasUserTheses) {
+                            userRaw!!
+                        } else {
+                            val facultySearch = runCatching {
+                                apiClient.fetchModuleJson(
+                                    "services/theses/search",
+                                    mapOf(
+                                        "lang" to "pl",
+                                        "fac_ids" to selectedFaculty.usosId,
+                                        "num" to "20",
+                                        "fields" to "items[thesis[$thesisFields]|match]"
+                                    )
+                                )
+                            }.getOrNull()
+                            val hasFacultyItems = facultySearch != null && runCatching {
+                                (JSONObject(facultySearch).optJSONArray("items")?.length() ?: 0) > 0
+                            }.getOrDefault(false)
+
+                            if (hasFacultyItems) {
+                                facultySearch!!
+                            } else {
+                                apiClient.fetchModuleJson(
+                                    "services/theses/search",
+                                    mapOf(
+                                        "lang" to "pl",
+                                        "num" to "20",
+                                        "fields" to "items[thesis[$thesisFields]|match]"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val params = buildParamsForTile(tile, query, selectedFaculty).toMutableMap()
+                    apiClient.fetchModuleJson(apiPath, params)
                 }
-                val raw = apiClient.fetchModuleJson(apiPath, params)
                 withContext(Dispatchers.IO) { cacheFile.writeText(raw) }
                 applyRawResponse(raw)
             } catch (e: Exception) {
+                if (tile == AppModule.PEOPLE && repository != null) {
+                    val localPeople = repository.getAllCachedPersons().let { all ->
+                        val q = query.trim()
+                        if (q.isBlank()) all else all.filter {
+                            it.displayName.contains(q, ignoreCase = true) ||
+                                it.id.contains(q, ignoreCase = true) ||
+                                (it.email?.contains(q, ignoreCase = true) == true)
+                        }
+                    }
+                    if (localPeople.isNotEmpty()) {
+                        isOfflineCache = true
+                        tileCards = localPeople.map { p ->
+                            TileCardItem(
+                                title = p.displayName,
+                                badge = "ID: ${p.id}",
+                                subtitle = listOfNotNull(p.staffStatus, p.studentStatus, p.email).joinToString(" • ").ifBlank { null },
+                                person = GroupPerson(id = p.id, displayName = p.displayName, photoUrl = p.photoUrl)
+                            )
+                        }
+                        contentText = ""
+                        return@launch
+                    }
+                }
                 val cached = withContext(Dispatchers.IO) {
                     if (cacheFile.exists()) cacheFile.readText() else null
                 }
@@ -436,26 +589,141 @@ private fun MoreTileDetailScreen(
         }
     }
 
-    fun loadCourseDetails(courseId: String, fallbackName: String) {
+    fun openThesisDetails(fallback: ThesisDetailsItem) {
+        if (fallback.id.isBlank()) {
+            selectedThesis = fallback
+            return
+        }
         scope.launch {
             isLoading = true
+            val cacheFile = File(context.filesDir, "thesis_detail_${fallback.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.json")
             try {
                 val raw = apiClient.fetchModuleJson(
-                    "services/courses/course",
-                    mapOf("course_id" to courseId)
+                    "services/theses/thesis",
+                    mapOf(
+                        "ths_id" to fallback.id,
+                        "fields" to "id|type|title|titles|language|authors[id|first_name|last_name]|supervisors[id|first_name|last_name]|faculty[id|name]"
+                    )
                 )
-                selectedCourse = parseCourseDetails(raw, courseId, fallbackName)
+                withContext(Dispatchers.IO) {
+                    cacheFile.writeText(raw)
+                }
+                selectedThesis = parseThesisDetails(JSONObject(raw))
+                isOfflineCache = false
+            } catch (_: Exception) {
+                val cached = withContext(Dispatchers.IO) {
+                    if (cacheFile.exists()) runCatching { parseThesisDetails(JSONObject(cacheFile.readText())) }.getOrNull() else null
+                }
+                selectedThesis = cached ?: fallback
+                isOfflineCache = true
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun loadCourseDetails(courseId: String, fallbackName: String, explicitKartaUrl: String? = null) {
+        scope.launch {
+            isLoading = true
+            val cacheFile = File(context.filesDir, "course_detail_${courseId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.json")
+            try {
+                var details: CourseDetails
+                if (courseId.isNotBlank()) {
+                    val courseFields = "id|name|homepage_url|profile_url|is_currently_conducted|terms|fac_id|lang_id|ects_credits_simplified|description|bibliography|learning_outcomes|assessment_criteria|practical_placement|attributes2"
+                    val raw = runCatching {
+                        apiClient.fetchModuleJson(
+                            "services/courses/course",
+                            mapOf("course_id" to courseId, "fields" to courseFields)
+                        )
+                    }.getOrElse {
+                        apiClient.fetchModuleJson(
+                            "services/courses/course",
+                            mapOf("course_id" to courseId)
+                        )
+                    }
+                    details = parseCourseDetails(raw, courseId, fallbackName)
+                    val latestTerm = details.terms.maxOrNull()
+                    var editionRaw: String? = null
+                    if (!latestTerm.isNullOrBlank()) {
+                        editionRaw = runCatching {
+                            apiClient.fetchModuleJson(
+                                "services/courses/course_edition",
+                                mapOf(
+                                    "course_id" to courseId,
+                                    "term_id" to latestTerm,
+                                    "fields" to "course_id|term_id|coordinators|lecturers|description|bibliography|notes|attributes"
+                                )
+                            )
+                        }.getOrNull()
+                        if (editionRaw != null) {
+                            details = mergeCourseEditionDetails(details, editionRaw)
+                        }
+                    }
+                    withContext(Dispatchers.IO) {
+                        val combined = JSONObject().apply {
+                            put("course", JSONObject(raw))
+                            if (editionRaw != null) put("edition", JSONObject(editionRaw))
+                        }
+                        cacheFile.writeText(combined.toString())
+                    }
+                } else {
+                    details = CourseDetails(
+                        id = "KRK",
+                        name = fallbackName,
+                        ects = null,
+                        isConducted = null,
+                        description = null,
+                        learningOutcomes = null,
+                        assessmentCriteria = null,
+                        homepageUrl = explicitKartaUrl
+                    )
+                }
+
+                val karta = if (!explicitKartaUrl.isNullOrBlank()) {
+                    KrkSyllabusRepository.fetchKartaDetails(context, explicitKartaUrl)
+                } else {
+                    KrkSyllabusRepository.findKartaForCourseName(context, details.name, selectedFaculty)
+                }
+                selectedCourse = details.copy(krkKarta = karta)
             } catch (e: Exception) {
-                selectedCourse = CourseDetails(
-                    id = courseId,
-                    name = fallbackName,
-                    ects = null,
-                    isConducted = null,
-                    description = "Nie udało się pobrać szczegółów przedmiotu (${e.message ?: "błąd sieci"}).",
-                    learningOutcomes = null,
-                    assessmentCriteria = null,
-                    homepageUrl = null
-                )
+                val cached = withContext(Dispatchers.IO) {
+                    if (cacheFile.exists()) runCatching { JSONObject(cacheFile.readText()) }.getOrNull() else null
+                }
+                val kartaFallback = if (!explicitKartaUrl.isNullOrBlank()) {
+                    KrkSyllabusRepository.fetchKartaDetails(context, explicitKartaUrl)
+                } else {
+                    KrkSyllabusRepository.findKartaForCourseName(context, fallbackName, selectedFaculty)
+                }
+                if (cached != null) {
+                    var details = parseCourseDetails(cached.optJSONObject("course")?.toString().orEmpty(), courseId, fallbackName)
+                    cached.optJSONObject("edition")?.let { ed ->
+                        details = mergeCourseEditionDetails(details, ed.toString())
+                    }
+                    selectedCourse = details.copy(krkKarta = kartaFallback)
+                } else if (kartaFallback != null) {
+                    selectedCourse = CourseDetails(
+                        id = courseId.ifBlank { "KRK" },
+                        name = kartaFallback.title.ifBlank { fallbackName },
+                        ects = null,
+                        isConducted = null,
+                        description = null,
+                        learningOutcomes = null,
+                        assessmentCriteria = null,
+                        homepageUrl = kartaFallback.kartaUrl,
+                        krkKarta = kartaFallback
+                    )
+                } else {
+                    selectedCourse = CourseDetails(
+                        id = courseId,
+                        name = fallbackName,
+                        ects = null,
+                        isConducted = null,
+                        description = "Nie udało się pobrać szczegółów przedmiotu (${e.message ?: "błąd sieci"}).",
+                        learningOutcomes = null,
+                        assessmentCriteria = null,
+                        homepageUrl = null
+                    )
+                }
             } finally {
                 isLoading = false
             }
@@ -492,14 +760,31 @@ private fun MoreTileDetailScreen(
         }
     }
 
-    LaunchedEffect(tile) {
-        if (!needsSearch || tile == AppModule.COURSES) loadTile()
+    LaunchedEffect(tile, initialCoursePair) {
+        val pair = initialCoursePair
+        if (tile == AppModule.COURSES && pair != null) {
+            val (cName, kUrl) = pair
+            searchQuery = cName
+            loadTile(cName)
+            val matchedCourseId = runCatching {
+                val raw = apiClient.fetchModuleJson(
+                    "services/courses/search",
+                    mapOf("lang" to "pl", "name" to cName)
+                )
+                parseCourseSearchItems(raw).firstOrNull()?.courseId.orEmpty()
+            }.getOrDefault("")
+            loadCourseDetails(matchedCourseId, cName, explicitKartaUrl = kUrl)
+            onConsumeInitialCourse()
+        } else if (!needsSearch || tile == AppModule.COURSES) {
+            loadTile()
+        }
     }
 
     BackHandler {
         when {
             selectedCourse != null -> selectedCourse = null
             selectedNews != null -> selectedNews = null
+            selectedThesis != null -> selectedThesis = null
             else -> onBack()
         }
     }
@@ -518,6 +803,7 @@ private fun MoreTileDetailScreen(
                         when {
                             selectedCourse != null -> selectedCourse = null
                             selectedNews != null -> selectedNews = null
+                            selectedThesis != null -> selectedThesis = null
                             else -> onBack()
                         }
                     }
@@ -526,7 +812,7 @@ private fun MoreTileDetailScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = selectedCourse?.name ?: selectedNews?.title ?: tile.label,
+                        text = selectedCourse?.name ?: selectedNews?.title ?: selectedThesis?.title ?: tile.label,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -650,8 +936,16 @@ private fun MoreTileDetailScreen(
                 } else if (tile == AppModule.CALENDAR && calendarData != null) {
                     val cal = calendarData!!
                     val today = LocalDate.now()
+                    var currentMonth by remember { mutableStateOf(YearMonth.from(today)) }
+                    var selectedDay by remember { mutableStateOf(today) }
+
+                    val teachingAColor = Color(0xFF1E88E5)
+                    val teachingBColor = Color(0xFF26A69A)
+                    val breakColor = Color(0xFF43A047)
+                    val examColor = Color(0xFFFB8C00)
+
                     val todayWeek = if (cal.isTeachingDay(today)) {
-                        "Dziś: zajęcia (tydzień ${cal.weekTypeFor(today, "A", today)})"
+                        "Dziś: zajęcia (tydzień ${cal.weekTypeFor(today)})"
                     } else {
                         "Dziś: brak zajęć (przerwa / sesja / dzień wolny)"
                     }
@@ -666,7 +960,168 @@ private fun MoreTileDetailScreen(
                         )
                         Text(todayWeek, style = MaterialTheme.typography.labelSmall, color = PrzGold)
                         Text(cal.sourceLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                        // Graficzny kalendarz miesięczny
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                                val monthFmt = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale("pl", "PL")) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    TextButton(onClick = { currentMonth = currentMonth.minusMonths(1) }) {
+                                        Text("‹", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        text = currentMonth.atDay(1).format(monthFmt).replaceFirstChar { it.uppercase() },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            currentMonth = YearMonth.from(today)
+                                            selectedDay = today
+                                        }
+                                    )
+                                    TextButton(onClick = { currentMonth = currentMonth.plusMonths(1) }) {
+                                        Text("›", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    listOf("Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd").forEach { dow ->
+                                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = dow,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+
+                                val firstDay = currentMonth.atDay(1)
+                                val offset = firstDay.dayOfWeek.value - 1
+                                val totalDays = currentMonth.lengthOfMonth()
+                                val weeks = (offset + totalDays + 6) / 7
+
+                                for (w in 0 until weeks) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        for (d in 0 until 7) {
+                                            val cellIdx = w * 7 + d
+                                            val dayNum = cellIdx - offset + 1
+                                            if (dayNum < 1 || dayNum > totalDays) {
+                                                Spacer(Modifier.weight(1f).height(38.dp))
+                                            } else {
+                                                val date = currentMonth.atDay(dayNum)
+                                                val ymd = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                                                val period = cal.periods.firstOrNull { ymd >= it.startDate && ymd <= it.endDate }
+                                                val isHoliday = PrzAcademicCalendarData.isPolishPublicHoliday(date)
+                                                val isWeekend = date.dayOfWeek.value >= 6
+                                                val isTeaching = cal.isTeachingDay(date)
+                                                val weekType = if (isTeaching) cal.weekTypeFor(date) else ""
+
+                                                val dayColor: Color? = when {
+                                                    period?.category?.contains("Sesja", ignoreCase = true) == true ||
+                                                        period?.title?.contains("sesja", ignoreCase = true) == true -> examColor
+                                                    isHoliday || (period != null && !period.isTeaching) -> breakColor
+                                                    isTeaching && weekType == "A" -> teachingAColor
+                                                    isTeaching && weekType == "B" -> teachingBColor
+                                                    else -> null
+                                                }
+                                                val isToday = date == today
+                                                val isSelected = date == selectedDay
+
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(38.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(
+                                                            when {
+                                                                dayColor != null -> dayColor.copy(alpha = if (isSelected) 0.45f else 0.25f)
+                                                                isWeekend -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                                                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                                            }
+                                                        )
+                                                        .then(
+                                                            if (isToday || isSelected) {
+                                                                Modifier.border(
+                                                                    width = if (isToday) 2.dp else 1.5.dp,
+                                                                    color = if (isToday) PrzGold else MaterialTheme.colorScheme.primary,
+                                                                    shape = RoundedCornerShape(8.dp)
+                                                                )
+                                                            } else Modifier
+                                                        )
+                                                        .clickable { selectedDay = date },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        Text(
+                                                            text = dayNum.toString(),
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                            color = if (isWeekend && dayColor == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        if (weekType.isNotEmpty()) {
+                                                            Text(
+                                                                text = weekType,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = dayColor ?: PrzGold
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    CalendarLegendDot(teachingAColor, "Tydz. A")
+                                    CalendarLegendDot(teachingBColor, "Tydz. B")
+                                    CalendarLegendDot(breakColor, "Przerwa")
+                                    CalendarLegendDot(examColor, "Sesja")
+                                }
+
+                                val selYmd = selectedDay.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                                val selPeriod = cal.periods.firstOrNull { selYmd >= it.startDate && selYmd <= it.endDate }
+                                val selInfo = when {
+                                    PrzAcademicCalendarData.isPolishPublicHoliday(selectedDay) -> "Dzień ustawowo wolny od pracy"
+                                    cal.isTeachingDay(selectedDay) -> "${selPeriod?.title ?: "Zajęcia"} • Tydzień ${cal.weekTypeFor(selectedDay)}"
+                                    selPeriod != null -> "${selPeriod.title} (${selPeriod.category})"
+                                    selectedDay.dayOfWeek.value >= 6 -> "Weekend"
+                                    else -> "Brak zajęć"
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "$selYmd: $selInfo",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PrzGold
+                                )
+                            }
+                        }
+
                         for (p in cal.periods) {
+                            val accentColor = when {
+                                p.category.contains("Sesja", ignoreCase = true) || p.title.contains("sesja", ignoreCase = true) -> examColor
+                                !p.isTeaching -> breakColor
+                                else -> teachingAColor
+                            }
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
@@ -674,13 +1129,26 @@ private fun MoreTileDetailScreen(
                                 ),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(p.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = "${p.startDate} – ${p.endDate} • ${p.category}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = PrzGold
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(accentColor)
                                     )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(p.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = "${p.startDate} – ${p.endDate} • ${p.category}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = accentColor
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -885,9 +1353,138 @@ private fun MoreTileDetailScreen(
                             }
                         }
                     }
+                } else if (tile == AppModule.THESES && selectedThesis != null) {
+                    val details = selectedThesis!!
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = { selectedThesis = null },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("← Wróć do listy prac")
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (!details.type.isNullOrBlank()) {
+                                    Text(
+                                        text = details.type,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = PrzGold
+                                    )
+                                }
+                                Text(
+                                    text = details.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (!details.titlePl.isNullOrBlank() && details.titlePl != details.title) {
+                                    Text(
+                                        text = "Tytuł (PL): ${details.titlePl}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (!details.titleEn.isNullOrBlank() && details.titleEn != details.title) {
+                                    Text(
+                                        text = "Tytuł (EN): ${details.titleEn}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                val metaLines = buildList {
+                                    if (!details.language.isNullOrBlank()) add("Język: ${details.language}")
+                                    if (!details.facultyName.isNullOrBlank()) add("Wydział: ${details.facultyName}")
+                                    if (details.id.isNotBlank()) add("ID pracy: ${details.id}")
+                                }
+                                if (metaLines.isNotEmpty()) {
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                    metaLines.forEach { line ->
+                                        Text(
+                                            text = line,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        for ((sectionTitle, people) in listOf(
+                            "Autorzy" to details.authors,
+                            "Promotorzy" to details.supervisors
+                        )) {
+                            if (people.isNotEmpty()) {
+                                Text(
+                                    text = sectionTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PrzGold
+                                )
+                                for (person in people) {
+                                    val canOpen = person.id.isNotBlank()
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (canOpen) {
+                                                    Modifier.clickable { onSelectPerson(person) }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            ),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        ),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            UsosAvatar(
+                                                photoUrl = person.photoUrl,
+                                                displayName = person.displayName,
+                                                size = 36.dp
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = person.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (canOpen) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ChevronRight,
+                                                    contentDescription = "Zobacz wizytówkę",
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else if (tile == AppModule.COURSES && selectedCourse != null) {
                     val details = selectedCourse!!
-                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         TextButton(
                             onClick = { selectedCourse = null },
                             contentPadding = PaddingValues(0.dp)
@@ -896,35 +1493,125 @@ private fun MoreTileDetailScreen(
                         }
                         Text(details.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text("Kod: ${details.id}", style = MaterialTheme.typography.labelSmall, color = PrzGold)
-                        Spacer(Modifier.height(8.dp))
                         details.ects?.let {
                             Text("Punkty ECTS: $it", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(4.dp))
                         }
                         details.isConducted?.let {
                             Text(
                                 "Obecnie prowadzony: ${if (it) "Tak" else "Nie"}",
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (!details.langId.isNullOrBlank()) {
+                            Text("Język prowadzenia: ${details.langId.uppercase()}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (details.terms.isNotEmpty()) {
+                            Text(
+                                "Semestry: ${details.terms.sortedDescending().take(6).joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (details.coordinators.isNotEmpty()) {
+                            Text("Koordynatorzy", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            details.coordinators.forEach { person ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelectPerson(person) }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UsosAvatar(photoUrl = person.photoUrl, displayName = person.displayName, size = 28.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(person.displayName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        if (details.lecturers.isNotEmpty()) {
+                            Text("Prowadzący (ostatnia edycja)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            details.lecturers.forEach { person ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelectPerson(person) }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UsosAvatar(photoUrl = person.photoUrl, displayName = person.displayName, size = 28.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(person.displayName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                         details.description?.takeIf { it.isNotBlank() }?.let {
                             Text("Opis przedmiotu", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             Text(it, style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(8.dp))
                         }
                         details.learningOutcomes?.takeIf { it.isNotBlank() }?.let {
                             Text("Efekty uczenia się", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             Text(it, style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(8.dp))
                         }
                         details.assessmentCriteria?.takeIf { it.isNotBlank() }?.let {
                             Text("Kryteria oceny", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             Text(it, style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(8.dp))
                         }
-                        details.homepageUrl?.takeIf { it.isNotBlank() }?.let {
-                            Text("Strona: $it", style = MaterialTheme.typography.labelSmall, color = PrzGold)
+                        details.bibliography?.takeIf { it.isNotBlank() }?.let {
+                            Text("Literatura / bibliografia", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        details.practicalPlacement?.takeIf { it.isNotBlank() }?.let {
+                            Text("Praktyki zawodowe", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        details.notes?.takeIf { it.isNotBlank() }?.let {
+                            Text("Uwagi", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (details.attributes.isNotEmpty()) {
+                            Text("Atrybuty przedmiotu", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            details.attributes.forEach { attr ->
+                                Text("• $attr", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        details.homepageUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                            TextButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text("Otwórz pełny sylabus w USOSweb ↗", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        details.krkKarta?.let { karta ->
+                            HorizontalDivider()
+                            Text(
+                                "Sylabus PRz (KRK)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PrzGold
+                            )
+                            if (karta.basicInfo.isNotEmpty()) {
+                                karta.basicInfo.forEach { (k, v) ->
+                                    Text("$k: $v", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            karta.sections.forEach { (secTitle, secBody) ->
+                                Spacer(Modifier.height(4.dp))
+                                Text(secTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text(secBody, style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(karta.kartaUrl))) }
+                                },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text("Otwórz kartę przedmiotu (krk.prz.edu.pl) ↗", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 } else if (tile == AppModule.COURSES && courseItems.isNotEmpty()) {
@@ -971,42 +1658,74 @@ private fun MoreTileDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         for (card in tileCards) {
+                            val personTarget = card.person
+                            val thesisTarget = card.thesis
+                            val isClickable = personTarget != null || thesisTarget != null
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        when {
+                                            personTarget != null -> Modifier.clickable { onSelectPerson(personTarget) }
+                                            thesisTarget != null -> Modifier.clickable { openThesisDetails(thesisTarget) }
+                                            else -> Modifier
+                                        }
+                                    ),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                                 ),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = card.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    if (!card.badge.isNullOrBlank()) {
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = card.badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (card.isWarning) MaterialTheme.colorScheme.error else PrzGold
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (personTarget != null) {
+                                        UsosAvatar(
+                                            photoUrl = personTarget.photoUrl,
+                                            displayName = personTarget.displayName,
+                                            size = 38.dp
                                         )
+                                        Spacer(Modifier.width(10.dp))
                                     }
-                                    if (!card.subtitle.isNullOrBlank()) {
-                                        Spacer(Modifier.height(4.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = card.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = card.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
                                         )
+                                        if (!card.badge.isNullOrBlank()) {
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = card.badge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (card.isWarning) MaterialTheme.colorScheme.error else PrzGold
+                                            )
+                                        }
+                                        if (!card.subtitle.isNullOrBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = card.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (!card.details.isNullOrBlank()) {
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = card.details,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
-                                    if (!card.details.isNullOrBlank()) {
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = card.details,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    if (isClickable) {
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = if (thesisTarget != null) "Zobacz szczegóły pracy" else "Zobacz wizytówkę",
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -1039,6 +1758,7 @@ private fun tileIcon(tile: AppModule): ImageVector = when (tile) {
     AppModule.COURSES -> Icons.Default.Book
     AppModule.PEOPLE -> Icons.Default.People
     AppModule.BUILDINGS -> Icons.Default.Apartment
+    AppModule.BUILDINGS_MAP -> Icons.Default.Map
     AppModule.PROGRAMS -> Icons.Default.School
     AppModule.THESES -> Icons.Default.AccountBalance
     else -> Icons.Default.CalendarToday
@@ -1056,7 +1776,11 @@ private fun buildParamsForTile(tile: AppModule, query: String, faculty: PrzFacul
         )
     }
     AppModule.COURSES -> mapOf("lang" to "pl", "name" to query.ifBlank { "Informatyka" })
-    AppModule.PEOPLE -> mapOf("lang" to "pl", "query" to query.ifBlank { "Kowalski" })
+    AppModule.PEOPLE -> mapOf(
+        "lang" to "pl",
+        "query" to query.ifBlank { "Kowalski" },
+        "fields" to "items[user[id|first_name|last_name|titles|photo_urls[100x100|200x200|original]]|match]"
+    )
     AppModule.NEWS -> mapOf("fields" to "items[article[id|title|headline_html|content_html|publication_date|author]]|next_page|total")
     AppModule.BUILDINGS -> mapOf("fields" to "id|name")
     AppModule.PROGRAMS -> mapOf("fields" to "id|programme|status")
@@ -1186,7 +1910,16 @@ private data class CourseDetails(
     val description: String?,
     val learningOutcomes: String?,
     val assessmentCriteria: String?,
-    val homepageUrl: String?
+    val homepageUrl: String?,
+    val bibliography: String? = null,
+    val practicalPlacement: String? = null,
+    val langId: String? = null,
+    val terms: List<String> = emptyList(),
+    val coordinators: List<GroupPerson> = emptyList(),
+    val lecturers: List<GroupPerson> = emptyList(),
+    val notes: String? = null,
+    val attributes: List<String> = emptyList(),
+    val krkKarta: KrkKartaDetails? = null
 )
 
 private fun stripHtmlTags(text: String): String {
@@ -1283,6 +2016,37 @@ private fun parseCourseDetails(raw: String, fallbackId: String, fallbackName: St
         val isConducted = if (obj.has("is_currently_conducted") && !obj.isNull("is_currently_conducted")) {
             obj.optBoolean("is_currently_conducted")
         } else null
+        val terms = buildList {
+            val arr = obj.optJSONArray("terms")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val tId = arr.optJSONObject(i)?.optString("id", "")?.trim().orEmpty()
+                    if (tId.isNotBlank()) add(tId)
+                }
+            }
+        }
+        val attrs = buildList {
+            val arr = obj.optJSONArray("attributes2")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    val aName = extractLangText(a, "name")
+                    val values = a.optJSONArray("values")
+                    val valText = buildList {
+                        if (values != null) {
+                            for (j in 0 until values.length()) {
+                                val v = values.optJSONObject(j) ?: continue
+                                val vt = extractLangText(v, "name").ifBlank { extractLangText(v, "value") }
+                                if (vt.isNotBlank()) add(vt)
+                            }
+                        }
+                    }.joinToString(", ")
+                    if (aName.isNotBlank()) {
+                        add(if (valText.isNotBlank()) "$aName: $valText" else aName)
+                    }
+                }
+            }
+        }
         CourseDetails(
             id = id,
             name = name,
@@ -1292,7 +2056,12 @@ private fun parseCourseDetails(raw: String, fallbackId: String, fallbackName: St
             learningOutcomes = extractLangText(obj, "learning_outcomes").ifBlank { null },
             assessmentCriteria = extractLangText(obj, "assessment_criteria").ifBlank { null },
             homepageUrl = obj.optString("homepage_url", "").takeIf { it.isNotBlank() && it != "null" }
-                ?: obj.optString("profile_url", "").takeIf { it.isNotBlank() && it != "null" }
+                ?: obj.optString("profile_url", "").takeIf { it.isNotBlank() && it != "null" },
+            bibliography = extractLangText(obj, "bibliography").ifBlank { null },
+            practicalPlacement = extractLangText(obj, "practical_placement").ifBlank { null },
+            langId = obj.optString("lang_id", "").takeIf { it.isNotBlank() && it != "null" },
+            terms = terms,
+            attributes = attrs
         )
     } catch (_: Exception) {
         CourseDetails(
@@ -1305,6 +2074,38 @@ private fun parseCourseDetails(raw: String, fallbackId: String, fallbackName: St
             assessmentCriteria = null,
             homepageUrl = null
         )
+    }
+}
+
+private fun mergeCourseEditionDetails(base: CourseDetails, editionRaw: String): CourseDetails {
+    return try {
+        val obj = JSONObject(editionRaw.trim())
+        fun parsePersons(arr: JSONArray?): List<GroupPerson> {
+            if (arr == null) return emptyList()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val u = arr.optJSONObject(i) ?: continue
+                    val uid = u.optString("id", "").trim()
+                    val full = listOf(
+                        u.optString("first_name", "").trim(),
+                        u.optString("last_name", "").trim()
+                    ).filter { it.isNotBlank() }.joinToString(" ")
+                    if (full.isNotBlank()) add(GroupPerson(id = uid, displayName = full))
+                }
+            }
+        }
+        val edDesc = extractLangText(obj, "description").ifBlank { null }
+        val edBib = extractLangText(obj, "bibliography").ifBlank { null }
+        val edNotes = extractLangText(obj, "notes").ifBlank { null }
+        base.copy(
+            description = base.description ?: edDesc,
+            bibliography = base.bibliography ?: edBib,
+            notes = edNotes,
+            coordinators = parsePersons(obj.optJSONArray("coordinators")),
+            lecturers = parsePersons(obj.optJSONArray("lecturers"))
+        )
+    } catch (_: Exception) {
+        base
     }
 }
 
@@ -1337,12 +2138,39 @@ private fun formatJsonValue(value: Any?): String = when (value) {
     else -> stripHtmlTags(value.toString())
 }
 
+@Composable
+private fun CalendarLegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private data class ThesisDetailsItem(
+    val id: String,
+    val title: String,
+    val type: String? = null,
+    val titlePl: String? = null,
+    val titleEn: String? = null,
+    val language: String? = null,
+    val facultyName: String? = null,
+    val authors: List<GroupPerson> = emptyList(),
+    val supervisors: List<GroupPerson> = emptyList()
+)
+
 private data class TileCardItem(
     val title: String,
     val badge: String? = null,
     val subtitle: String? = null,
     val details: String? = null,
-    val isWarning: Boolean = false
+    val isWarning: Boolean = false,
+    val person: GroupPerson? = null,
+    val thesis: ThesisDetailsItem? = null
 )
 
 private data class TileCardsResult(
@@ -1350,17 +2178,63 @@ private data class TileCardsResult(
     val emptyMessage: String
 )
 
-private fun formatUserNamesList(arr: JSONArray?): String {
-    if (arr == null) return ""
+private fun parseThesisPeople(arr: JSONArray?): List<GroupPerson> {
+    if (arr == null) return emptyList()
     return buildList {
         for (i in 0 until arr.length()) {
             val u = arr.optJSONObject(i) ?: continue
-            val first = u.optString("first_name", "").trim()
-            val last = u.optString("last_name", "").trim()
+            val uid = u.optString("id", "").trim().takeIf { it != "null" }.orEmpty()
+            val first = u.optString("first_name", "").trim().takeIf { it != "null" }.orEmpty()
+            val last = u.optString("last_name", "").trim().takeIf { it != "null" }.orEmpty()
             val full = "$first $last".trim()
-            if (full.isNotEmpty()) add(full)
+            if (full.isNotEmpty()) add(GroupPerson(id = uid, displayName = full))
         }
-    }.joinToString(", ")
+    }
+}
+
+private fun parseThesisDetails(obj: JSONObject): ThesisDetailsItem {
+    val id = obj.optString("id", "").trim().takeIf { it != "null" }.orEmpty()
+    val title = obj.optString("title", "").takeIf { it.isNotBlank() && it != "null" }
+        ?: extractLangText(obj, "titles").ifBlank { "Praca dyplomowa" }
+    val type = when (obj.optString("type", "")) {
+        "engineer" -> "Inżynierska"
+        "master" -> "Magisterska"
+        "licentiate" -> "Licencjacka"
+        "doctoral" -> "Doktorska"
+        "postgraduate" -> "Podyplomowa"
+        else -> obj.optString("type", "").takeIf { it.isNotBlank() && it != "null" }
+    }
+    val titlesObj = obj.optJSONObject("titles")
+    val titlePl = titlesObj?.optString("pl", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+    val titleEn = titlesObj?.optString("en", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+    val rawLang = obj.optString("language", "").trim().takeIf { it.isNotBlank() && it != "null" }
+    val language = when (rawLang?.lowercase()) {
+        "pl" -> "Polski"
+        "en" -> "Angielski"
+        "de" -> "Niemiecki"
+        "fr" -> "Francuski"
+        "es" -> "Hiszpański"
+        "uk" -> "Ukraiński"
+        null -> null
+        else -> rawLang.uppercase()
+    }
+    val facultyName = obj.optJSONObject("faculty")?.let { fac ->
+        extractLangText(fac, "name").ifBlank {
+            fac.optString("id", "").trim().takeIf { it.isNotBlank() && it != "null" } ?: ""
+        }
+    }?.takeIf { it.isNotBlank() }
+
+    return ThesisDetailsItem(
+        id = id,
+        title = title,
+        type = type,
+        titlePl = titlePl,
+        titleEn = titleEn,
+        language = language,
+        facultyName = facultyName,
+        authors = parseThesisPeople(obj.optJSONArray("authors")),
+        supervisors = parseThesisPeople(obj.optJSONArray("supervisors"))
+    )
 }
 
 private fun parseTileCards(tile: AppModule, raw: String): TileCardsResult? {
@@ -1484,11 +2358,24 @@ private fun parseTileCards(tile: AppModule, raw: String): TileCardsResult? {
                         } else ""
                         val match = extractLangText(obj, "match").ifBlank { null }
                         val id = u?.optString("id", "")?.takeIf { it.isNotBlank() }
+                        val photoUrls = u?.optJSONObject("photo_urls")
+                        val photoUrl = listOf("200x200", "100x100", "original")
+                            .firstNotNullOfOrNull { key ->
+                                photoUrls?.optString(key, "")?.takeIf { it.isNotBlank() && it != "null" }
+                            }
+                        val resolvedName = fullName.ifBlank { match ?: "Osoba" }
                         add(
                             TileCardItem(
-                                title = fullName.ifBlank { match ?: "Osoba" },
+                                title = resolvedName,
                                 badge = id?.let { "ID: $it" },
-                                subtitle = if (fullName.isNotBlank()) match else null
+                                subtitle = if (fullName.isNotBlank()) match else null,
+                                person = if (id != null || fullName.isNotBlank()) {
+                                    GroupPerson(
+                                        id = id.orEmpty(),
+                                        displayName = resolvedName,
+                                        photoUrl = photoUrl
+                                    )
+                                } else null
                             )
                         )
                     }
@@ -1546,32 +2433,29 @@ private fun parseTileCards(tile: AppModule, raw: String): TileCardsResult? {
                     root.optJSONArray("supervised_theses")?.let { s ->
                         for (i in 0 until s.length()) combined.put(s.get(i))
                     }
+                    root.optJSONArray("items")?.let { searchItems ->
+                        for (i in 0 until searchItems.length()) {
+                            val itemObj = searchItems.optJSONObject(i) ?: continue
+                            val thesisObj = itemObj.optJSONObject("thesis") ?: itemObj
+                            combined.put(thesisObj)
+                        }
+                    }
                     combined
                 }
                 val items = buildList {
                     for (i in 0 until list.length()) {
                         val obj = list.optJSONObject(i) ?: continue
-                        val title = extractLangText(obj, "titles")
-                            .ifBlank { obj.optString("title", "").takeIf { it != "null" }.orEmpty() }
-                            .ifBlank { "Praca dyplomowa" }
-                        val type = when (obj.optString("type", "")) {
-                            "engineer" -> "Inżynierska"
-                            "master" -> "Magisterska"
-                            "licentiate" -> "Licencjacka"
-                            "doctoral" -> "Doktorska"
-                            "postgraduate" -> "Podyplomowa"
-                            else -> obj.optString("type", "").takeIf { it.isNotBlank() && it != "null" }
-                        }
-                        val authors = formatUserNamesList(obj.optJSONArray("authors"))
-                        val supervisors = formatUserNamesList(obj.optJSONArray("supervisors"))
+                        val thesis = parseThesisDetails(obj)
+                        val authors = thesis.authors.joinToString(", ") { it.displayName }
+                        val supervisors = thesis.supervisors.joinToString(", ") { it.displayName }
                         val sub = buildList {
                             if (authors.isNotBlank()) add("Autor: $authors")
                             if (supervisors.isNotBlank()) add("Promotor: $supervisors")
                         }.joinToString("\n").ifBlank { null }
-                        add(TileCardItem(title = title, badge = type, subtitle = sub))
+                        add(TileCardItem(title = thesis.title, badge = thesis.type, subtitle = sub, thesis = thesis))
                     }
                 }
-                TileCardsResult(items, "Brak przypisanych prac dyplomowych w USOS.")
+                TileCardsResult(items, "Brak prac dyplomowych dla podanych kryteriów w USOS.")
             }
             else -> null
         }

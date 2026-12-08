@@ -15,11 +15,14 @@
 
 ## Najważniejsze funkcje (Telefon `:app`)
 
-- **Pełna kopia lokalna (SQLite + cache HTML)**: plan zajęć, oceny (w tym ECTS, średnia i rozkład ocen), sprawdziany z punktacją, grupy zajęciowe oraz Plan Ogólny są zapisywane lokalnie — aplikacja działa natychmiast i bez dostępu do internetu, a nieudane odświeżenie offline nie usuwa zapisanych danych.
-- **Odświeżanie przeciągnięciem (Pull-to-refresh)**: przeciągnięcie w dół/górę na dowolnym ekranie pobierającym dane odświeża wyłącznie bieżący widok.
+- **Pełna kopia lokalna (SQLite + cache HTML/JSON)**: plan zajęć, oceny (w tym ECTS, średnia i rozkład ocen), sprawdziany z punktacją, grupy zajęciowe, kalendarz akademicki, siatki KRK/sylabusy oraz Plan Ogólny są zapisywane lokalnie — aplikacja działa natychmiast i bez dostępu do internetu, a nieudane odświeżenie offline nie usuwa zapisanych danych.
+- **Sprawdziany i punkty (`crstests`)**:
+  - Obsługa drzewiastej struktury sprawdzianów i punktacji z USOS API PRz.
+  - Podział na semestry i sortowanie od najnowszych do najstarszych, ukrywanie przedmiotów bez żadnych ocen/punktów oraz podgląd ocen dopiero po kliknięciu wybranego przedmiotu.
 - **Podświetlanie aktualnie trwających zajęć**: w planie zajęć oraz na widżecie trwające teraz zajęcia są wyróżnione ramką i kolorem akcentu na podstawie zegara systemu.
+- **Odświeżanie przeciągnięciem (Pull-to-refresh)**: przeciągnięcie w dół/górę na dowolnym ekranie pobierającym dane odświeża wyłącznie bieżący widok.
 - **Widżet planu zajęć (Dark / Light Mode)**:
-  - Korzysta wyłącznie z lokalnej bazy danych (działa offline).
+  - Korzysta wyłącznie z lokalnej bazy danych (działa offline), a kliknięcie widżetu otwiera bezpośrednio zakładkę **Plan** w aplikacji.
   - Przewijanie o **dowolną liczbę dni w przód i w tył** (`‹` / `›` o 1 dzień, `«` / `»` o 7 dni, kliknięcie daty wraca na *Dziś*).
   - Przycisk `↻` odświeżający plan z sieci prosto z widżetu.
   - Domyślny rozmiar **3×3** z możliwością powiększenia do **5×5**, automatycznie podążający za motywem jasnym i ciemnym systemu.
@@ -28,15 +31,18 @@
   - Jedno kliknięcie **„Importuj semestr”** uzupełnia lokalny plan zajęć na bieżący semestr z uwzględnieniem aktualnego tygodnia (A lub B).
   - Eksperymentalne wsparcie dla pozostałych wydziałów PRz (**WZ**, **WBMiL**, **WCh**, **WMT**, **WBIŚiA** — listy PDF/DOCX/XLS/USOSweb + podgląd w aplikacji).
   - Przydatne w wypadku gdy serwery USOS nie działają albo nie chcemy się logować.
-- **Kafelki usług USOS API („Więcej”)**:
-  - Kalendarz akademicki, Płatności i czesne, Ankiety studenckie, Aktualności PRz (z otwieraniem pełnej treści wpisów), Katalog przedmiotów (z listą startową przedmiotów), Katalog osób, Budynki i sale, Programy studiów, Prace dyplomowe, Poczta USOS — wszystkie otwierane jako pełne ekrany z klikalnymi linkami w komunikatach.
+- **Kafelki usług USOS API i stron PRz („Więcej”)**:
+  - **Kalendarz akademicki PRz**: kolorowy kalendarz miesięczny z oznaczonymi tygodniami **A / B**, przerwami świątecznymi, dniami ustawowo wolnymi i sesjami egzaminacyjnymi, zasilany oficjalnymi harmonogramami z `w.prz.edu.pl`.
+  - **Programy studiów i sylabusy KRK**: Twoje kierunki z USOS z bezpośrednim przejściem do siatki przedmiotów i sylabusów KRK wydziałów PRz (m.in. `weii.prz.edu.pl`, `wbmil.prz.edu.pl`), z grupowaniem specjalności według toku studiów (stacjonarne/niestacjonarne, I/II stopień) i klikalnymi kartami przedmiotów.
+  - **Prace dyplomowe**: wyszukiwanie i podgląd szczegółów pracy (typ, tytuły PL/EN, język, wydział) oraz klikalne wizytówki autorów i promotorów.
+  - **Budynki i mapa kampusu**, **Katalog przedmiotów** (wraz z opisami z sylabusów), **Katalog osób** (wzbogacony o dane z wizytówek PRz), **Płatności i czesne**, **Ankiety studenckie**, **Aktualności PRz**, **Poczta USOS**.
 - **Dowolny układ aplikacji**:
   - W ustawieniach (**Ustawienia → Dostosuj układ i kolejność**) możesz dla każdego modułu wybrać, czy ma być **Zakładką**, **Kafelkiem** w „Więcej” czy **Ukryty**, oraz dowolnie zmieniać ich kolejność.
 - **Inteligentne powiadomienia i synchronizacja**:
   - Konfigurowalny interwał synchronizacji w tle (`Wyłączona`, `15 min`, `30 min`, `1 godz.`, `3 godz.`, `6 godz.`), opcja **Tylko Wi‑Fi** oraz osobne przełączniki co synchronizować (*Plan*, *Oceny*, *Sprawdziany*, *Grupy*).
   - Osobne powiadomienia o **nowych ocenach**, **nowych sprawdzianach**, **zmianach w planie na najbliższe 2 tygodnie**, a także opcjonalne jednorazowe alerty o **awarii (downtime)** i **powrocie działania (uptime)** serwerów USOS PRz.
 - **Motywy kolorystyczne**:
-  - **Systemowy / Jasny / Ciemny / AMOLED** (czysta czerń `#000000`) oraz **Własny** (niezależny wybór tła bazowego, paska górnego, koloru głównego i akcentu).
+  - **Systemowy / Jasny / Ciemny / AMOLED** (czysta czerń `#000000`) oraz **Własny** (rozszerzona paleta kolorów do wyboru osobno dla tła bazowego, paska górnego, koloru głównego i akcentu).
 
 - **Autoaktualizacja z GitHub Releases**: aplikacja automatycznie sprawdza nowe wydania na GitHubie (lub ręcznie w zakładce **Ustawienia**), pobiera `MATUsos.apk` z paskiem postępu i uruchamia instalator.
 - **Android Auto**:

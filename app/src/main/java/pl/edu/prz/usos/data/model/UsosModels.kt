@@ -76,7 +76,8 @@ data class TestItem(
     val dateYmd: String,
     val description: String,
     val isCompleted: Boolean,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val termId: String = ""
 )
 
 data class CourseGroupItem(
@@ -106,7 +107,11 @@ data class PersonProfile(
     val staffStatus: String? = null,
     val officeHours: String? = null,
     val room: String? = null,
-    val homepageUrl: String? = null
+    val homepageUrl: String? = null,
+    val phone: String? = null,
+    val position: String? = null,
+    val department: String? = null,
+    val bio: String? = null
 )
 
 data class GroupDetails(

@@ -10,6 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import pl.edu.prz.usos.data.model.CourseGroupItem
 import pl.edu.prz.usos.data.model.GradeItem
+import pl.edu.prz.usos.data.model.GroupDetails
+import pl.edu.prz.usos.data.model.GroupPerson
+import pl.edu.prz.usos.data.model.PersonProfile
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.model.TestItem
@@ -112,6 +115,57 @@ class UsosRepository(private val context: Context) {
         db.replaceAllGroups(items)
         db.setMeta("last_groups_sync", System.currentTimeMillis().toString())
         reloadFromLocalDb()
+    }
+
+    suspend fun getCachedGroupDetails(courseUnitId: String, groupNumber: String): GroupDetails? =
+        withContext(Dispatchers.IO) {
+            db.getGroupDetails(courseUnitId, groupNumber)
+        }
+
+    suspend fun saveGroupDetails(details: GroupDetails) = withContext(Dispatchers.IO) {
+        db.upsertGroupDetails(details)
+        (details.lecturerProfiles + details.participantProfiles).forEach { person ->
+            if (person.id.isNotBlank() && db.getPersonProfile(person.id) == null) {
+                db.upsertPersonProfile(
+                    PersonProfile(
+                        id = person.id,
+                        displayName = person.displayName,
+                        photoUrl = person.photoUrl
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun getCachedPersonProfile(id: String): PersonProfile? = withContext(Dispatchers.IO) {
+        db.getPersonProfile(id)
+    }
+
+    suspend fun findCachedPersonProfileByName(rawName: String): PersonProfile? = withContext(Dispatchers.IO) {
+        val targetTokens = stripAcademicTitles(rawName)
+        if (targetTokens.isEmpty()) return@withContext null
+        val all = db.getAllPersonProfiles()
+        all.firstOrNull { profile ->
+            val pTokens = stripAcademicTitles(profile.displayName)
+            pTokens == targetTokens ||
+                (targetTokens.size >= 2 && targetTokens.all { t -> pTokens.any { it.equals(t, ignoreCase = true) } })
+        }
+    }
+
+    suspend fun savePersonProfile(profile: PersonProfile) = withContext(Dispatchers.IO) {
+        db.upsertPersonProfile(profile)
+    }
+
+    suspend fun getAllCachedPersons(): List<PersonProfile> = withContext(Dispatchers.IO) {
+        db.getAllPersonProfiles()
+    }
+
+    private fun stripAcademicTitles(raw: String): List<String> {
+        val titles = setOf("prof", "dr", "hab", "inż", "inz", "mgr", "lic", "doc", "lek", "ks", "mgr.")
+        return raw.trim()
+            .split(Regex("""\s+"""))
+            .map { it.trim().trimEnd('.', ',') }
+            .filter { it.isNotBlank() && it.lowercase() !in titles }
     }
 
     fun getLocalScheduleSnapshot(): List<ScheduleEvent> = db.getAllSchedule()

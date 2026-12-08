@@ -159,15 +159,22 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             views.setRemoteAdapter(R.id.lv_schedule, serviceIntent)
             views.setEmptyView(R.id.lv_schedule, R.id.tv_empty)
 
-            // Clicking an item opens the app
-            val openAppIntent = Intent(context, MainActivity::class.java)
+            // Clicking an item, empty view, or footer always opens Plan zajęć in the app
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_OPEN_PLAN
+                putExtra(EXTRA_TARGET_DATE_YMD, targetDate.toString())
+                data = Uri.parse("usosprz://widget/open/$appWidgetId/$offset")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
             val openAppPi = PendingIntent.getActivity(
                 context,
-                appWidgetId,
+                appWidgetId * 10 + 7,
                 openAppIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setPendingIntentTemplate(R.id.lv_schedule, openAppPi)
+            views.setOnClickPendingIntent(R.id.tv_empty, openAppPi)
+            views.setOnClickPendingIntent(R.id.tv_widget_footer, openAppPi)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -217,5 +224,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         }
 
         const val EXTRA_DAY_OFFSET = "extra_day_offset"
+        const val ACTION_OPEN_PLAN = "pl.edu.prz.usos.widget.ACTION_OPEN_PLAN"
+        const val EXTRA_TARGET_DATE_YMD = "extra_target_date_ymd"
     }
 }

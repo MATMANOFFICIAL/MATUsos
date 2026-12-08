@@ -1051,7 +1051,11 @@ class UsosApiClient(private val auth: AuthPreferences) {
         )
     }
 
+    @Volatile
+    var lastTestsDebugInfo: String? = null
+
     suspend fun fetchTests(): List<TestItem> = withContext(Dispatchers.IO) {
+        lastTestsDebugInfo = null
         val now = System.currentTimeMillis()
         fun parseParticipantTests(rawJson: String): LinkedHashMap<String, MutableList<JSONObject>> {
             val map = linkedMapOf<String, MutableList<JSONObject>>()
@@ -1060,57 +1064,112 @@ class UsosApiClient(private val auth: AuthPreferences) {
                 val arr = JSONArray(trimmed)
                 for (i in 0 until arr.length()) {
                     val item = arr.optJSONObject(i) ?: continue
-                    val termId = item.optString("term_id", "").ifBlank { "default" }
+                    val ce = item.optJSONObject("course_edition")
+                    val ceTerm = ce?.optJSONObject("term")?.optString("id", "")?.takeIf { it.isNotBlank() }
+                        ?: ce?.optString("term_id", "")?.takeIf { it.isNotBlank() }
+                    val termId = item.optString("term_id", "").ifBlank { ceTerm ?: "default" }
                     map.getOrPut(termId) { mutableListOf() }.add(item)
                 }
                 return map
             }
             val obj = JSONObject(trimmed)
             val testsObj = obj.optJSONObject("tests")
-            val testsArr = obj.optJSONArray("tests")
+            val testsArr = obj.optJSONArray("tests") ?: obj.optJSONArray("items")
             if (testsObj != null) {
                 val tKeys = testsObj.keys()
                 while (tKeys.hasNext()) {
                     val termId = tKeys.next()
-                    val arr = testsObj.optJSONArray(termId) ?: continue
-                    val list = map.getOrPut(termId) { mutableListOf() }
-                    for (i in 0 until arr.length()) {
-                        arr.optJSONObject(i)?.let { list.add(it) }
+                    val arr = testsObj.optJSONArray(termId)
+                    if (arr != null) {
+                        val list = map.getOrPut(termId) { mutableListOf() }
+                        for (i in 0 until arr.length()) {
+                            arr.optJSONObject(i)?.let { list.add(it) }
+                        }
+                    } else {
+                        testsObj.optJSONObject(termId)?.let { termMap ->
+                            val list = map.getOrPut(termId) { mutableListOf() }
+                            if (termMap.has("node_id") || termMap.has("id") || termMap.has("root")) {
+                                list.add(termMap)
+                            } else {
+                                val nodeKeys = termMap.keys()
+                                while (nodeKeys.hasNext()) {
+                                    val nk = nodeKeys.next()
+                                    termMap.optJSONObject(nk)?.let { list.add(it) }
+                                }
+                            }
+                        }
                     }
                 }
             } else if (testsArr != null) {
                 for (i in 0 until testsArr.length()) {
                     val item = testsArr.optJSONObject(i) ?: continue
-                    val termId = item.optString("term_id", "").ifBlank { "default" }
+                    val ce = item.optJSONObject("course_edition")
+                    val ceTerm = ce?.optJSONObject("term")?.optString("id", "")?.takeIf { it.isNotBlank() }
+                        ?: ce?.optString("term_id", "")?.takeIf { it.isNotBlank() }
+                    val termId = item.optString("term_id", "").ifBlank { ceTerm ?: "default" }
                     map.getOrPut(termId) { mutableListOf() }.add(item)
                 }
             }
             return map
         }
 
-        val rawDefault = runCatching {
+        val p2Fields = "course_edition[course[id|name]|term[id]]|root[id|name|description|type]"
+        val rawParticipant2Active = runCatching {
             signedGet(
+                "${auth.baseUrl}/services/crstests/participant2",
+                mapOf("active_terms_only" to "true", "fields" to p2Fields),
+                auth.accessToken,
+                auth.accessTokenSecret
+            )
+        }.getOrElse {
+            runCatching {
+                signedGet(
+                    "${auth.baseUrl}/services/crstests/participant2",
+                    mapOf("active_terms_only" to "true"),
+                    auth.accessToken,
+                    auth.accessTokenSecret
+                )
+            }.getOrNull()
+        }
+
+        var testsByTerm = if (rawParticipant2Active != null) {
+            runCatching { parseParticipantTests(rawParticipant2Active) }.getOrDefault(linkedMapOf())
+        } else linkedMapOf()
+
+        var rawParticipant2All: String? = null
+        if (testsByTerm.isEmpty()) {
+            rawParticipant2All = runCatching {
+                signedGet(
+                    "${auth.baseUrl}/services/crstests/participant2",
+                    mapOf("active_terms_only" to "false", "fields" to p2Fields),
+                    auth.accessToken,
+                    auth.accessTokenSecret
+                )
+            }.getOrElse {
+                runCatching {
+                    signedGet(
+                        "${auth.baseUrl}/services/crstests/participant2",
+                        mapOf("active_terms_only" to "false"),
+                        auth.accessToken,
+                        auth.accessTokenSecret
+                    )
+                }.getOrNull()
+            }
+            if (rawParticipant2All != null) {
+                testsByTerm = runCatching { parseParticipantTests(rawParticipant2All) }.getOrDefault(linkedMapOf())
+            }
+        }
+
+        if (testsByTerm.isEmpty()) {
+            val rawDefault = signedGet(
                 "${auth.baseUrl}/services/crstests/participant",
                 emptyMap(),
                 auth.accessToken,
                 auth.accessTokenSecret
             )
-        }.getOrNull()
-
-        var testsByTerm = if (rawDefault != null) runCatching { parseParticipantTests(rawDefault) }.getOrDefault(linkedMapOf()) else linkedMapOf()
-        if (testsByTerm.isEmpty()) {
-            val rawAllTerms = runCatching {
-                signedGet(
-                    "${auth.baseUrl}/services/crstests/participant",
-                    mapOf("active_terms_only" to "false"),
-                    auth.accessToken,
-                    auth.accessTokenSecret
-                )
-            }.getOrNull()
-            if (rawAllTerms != null) {
-                testsByTerm = runCatching { parseParticipantTests(rawAllTerms) }.getOrDefault(linkedMapOf())
-            } else if (rawDefault == null) {
-                throw IllegalStateException("Brak odpowiedzi z /services/crstests/participant")
+            testsByTerm = parseParticipantTests(rawDefault)
+            if (testsByTerm.isEmpty()) {
+                lastTestsDebugInfo = "p2a=${rawParticipant2Active?.take(80)} | p2all=${rawParticipant2All?.take(80)} | p1=${rawDefault.take(120)}"
             }
         }
         if (testsByTerm.isEmpty()) return@withContext emptyList()
@@ -1137,12 +1196,15 @@ class UsosApiClient(private val auth: AuthPreferences) {
                     .ifBlank { rootObj.optString("node_id", "") }
                     .ifBlank { rootObj.optString("id", "") }
                 if (rootNodeId.isBlank()) continue
-                val courseObj = rootObj.optJSONObject("course_edition") ?: rootObj.optJSONObject("course")
-                val courseId = courseObj?.optString("course_id", "")
-                    ?.ifBlank { courseObj.optString("id", "") }
-                    .orEmpty()
-                val courseName = extractLang(courseObj?.optJSONObject("course_name"), "")
-                    .ifBlank { extractLang(courseObj?.optJSONObject("name"), courseId.ifBlank { "Przedmiot" }) }
+                val ceObj = rootObj.optJSONObject("course_edition")
+                val nestedCourse = ceObj?.optJSONObject("course") ?: rootObj.optJSONObject("course")
+                val courseId = nestedCourse?.optString("id", "")
+                    ?.ifBlank { nestedCourse.optString("course_id", "") }
+                    ?.ifBlank { ceObj?.optString("course_id", "").orEmpty() }
+                    ?: ceObj?.optString("course_id", "").orEmpty()
+                val courseName = extractLang(nestedCourse?.optJSONObject("name"), "")
+                    .ifBlank { extractLang(ceObj?.optJSONObject("course_name"), "") }
+                    .ifBlank { extractLang(ceObj?.optJSONObject("name"), courseId.ifBlank { "Przedmiot" }) }
                 val rootTitle = extractLang(rootNodeObj.optJSONObject("name"), "")
                     .ifBlank { extractLang(rootObj.optJSONObject("name"), "Sprawdzian") }
                 val rootDesc = extractLang(rootNodeObj.optJSONObject("description"), "")
@@ -1150,31 +1212,58 @@ class UsosApiClient(private val auth: AuthPreferences) {
 
                 var treeError: String? = null
                 val treeObj = runCatching {
-                    val nodeRaw = signedGet(
-                        "${auth.baseUrl}/services/crstests/node",
+                    val node2Raw = signedGet(
+                        "${auth.baseUrl}/services/crstests/node2",
                         mapOf(
                             "node_id" to rootNodeId,
-                            "recursive" to "true"
+                            "fields" to "id|type|name|description|subnodes_deep|task_node_details"
                         ),
                         auth.accessToken,
                         auth.accessTokenSecret
                     )
-                    JSONObject(nodeRaw)
-                }.getOrElse { err1 ->
+                    JSONObject(node2Raw)
+                }.getOrElse { errNode2 ->
                     runCatching {
-                        val rootRaw = signedGet(
-                            "${auth.baseUrl}/services/crstests/root_node",
+                        val node2Min = signedGet(
+                            "${auth.baseUrl}/services/crstests/node2",
                             mapOf(
                                 "node_id" to rootNodeId,
-                                "fields" to "node_id|name|description|subnodes"
+                                "fields" to "id|type|name|subnodes_deep"
                             ),
                             auth.accessToken,
                             auth.accessTokenSecret
                         )
-                        JSONObject(rootRaw)
-                    }.getOrElse { err2 ->
-                        treeError = err2.message ?: err1.message
-                        null
+                        JSONObject(node2Min)
+                    }.getOrElse {
+                        runCatching {
+                            val nodeRaw = signedGet(
+                                "${auth.baseUrl}/services/crstests/node",
+                                mapOf(
+                                    "node_id" to rootNodeId,
+                                    "recursive" to "true",
+                                    "fields" to "node_id|type|name|description|subnodes|points_max"
+                                ),
+                                auth.accessToken,
+                                auth.accessTokenSecret
+                            )
+                            JSONObject(nodeRaw)
+                        }.getOrElse { err1 ->
+                            runCatching {
+                                val rootRaw = signedGet(
+                                    "${auth.baseUrl}/services/crstests/root_node",
+                                    mapOf(
+                                        "node_id" to rootNodeId,
+                                        "fields" to "node_id|name|description|course_edition"
+                                    ),
+                                    auth.accessToken,
+                                    auth.accessTokenSecret
+                                )
+                                JSONObject(rootRaw)
+                            }.getOrElse { err3 ->
+                                treeError = err3.message ?: err1.message ?: errNode2.message
+                                null
+                            }
+                        }
                     }
                 }
 
@@ -1185,9 +1274,14 @@ class UsosApiClient(private val auth: AuthPreferences) {
                         val nType = node.optString("type", "")
                         val nName = extractLang(node.optJSONObject("name"), "")
                         val nDesc = extractLang(node.optJSONObject("description"), "")
-                        val maxPts = if (node.has("points_max") && !node.isNull("points_max")) {
-                            node.optDouble("points_max").takeIf { !it.isNaN() }
-                        } else null
+                        val taskDetails = node.optJSONObject("task_node_details")
+                        val maxPts = when {
+                            taskDetails != null && taskDetails.has("points_max") && !taskDetails.isNull("points_max") ->
+                                taskDetails.optDouble("points_max").takeIf { !it.isNaN() }
+                            node.has("points_max") && !node.isNull("points_max") ->
+                                node.optDouble("points_max").takeIf { !it.isNaN() }
+                            else -> null
+                        }
 
                         val fullTitle = when {
                             prefix.isNotBlank() && nName.isNotBlank() && nName != prefix -> "$prefix: $nName"
@@ -1212,7 +1306,7 @@ class UsosApiClient(private val auth: AuthPreferences) {
                             )
                         }
 
-                        val subnodes = node.optJSONArray("subnodes")
+                        val subnodes = node.optJSONArray("subnodes_deep") ?: node.optJSONArray("subnodes")
                         if (subnodes != null) {
                             val nextPrefix = if (nType == "root") rootTitle else fullTitle
                             for (j in 0 until subnodes.length()) {
@@ -1248,7 +1342,10 @@ class UsosApiClient(private val auth: AuthPreferences) {
             }
         }
 
-        if (collectedNodes.isEmpty()) return@withContext emptyList()
+        if (collectedNodes.isEmpty()) {
+            lastTestsDebugInfo = "terms=${testsByTerm.keys}, first=${testsByTerm.values.firstOrNull()?.firstOrNull()?.toString()?.take(180)}"
+            return@withContext emptyList()
+        }
 
         data class PointInfo(val points: Double?, val comment: String, val lastChanged: String)
         data class GradeInfo(val symbol: String?, val comment: String, val lastChanged: String)
@@ -1378,7 +1475,8 @@ class UsosApiClient(private val auth: AuthPreferences) {
                 dateYmd = dateStr,
                 description = combinedComment,
                 isCompleted = pInfo?.points != null || !gInfo?.symbol.isNullOrBlank(),
-                updatedAt = now
+                updatedAt = now,
+                termId = meta.termId
             )
         }
     }

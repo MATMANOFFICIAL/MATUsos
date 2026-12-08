@@ -31,10 +31,23 @@ enum class ThemeMode(val label: String) {
     CUSTOM("Własny")
 }
 
-enum class CustomBaseBg(val label: String) {
-    LIGHT("Jasne tło"),
-    DARK("Ciemne tło"),
-    AMOLED("AMOLED")
+enum class CustomBaseBg(
+    val label: String,
+    val bgLong: Long,
+    val surfaceLong: Long,
+    val surfaceVariantLong: Long,
+    val isLight: Boolean
+) {
+    LIGHT("Białe", 0xFFF4F6FA, 0xFFFFFFFF, 0xFFE6ECF5, true),
+    CREAM("Kremowe", 0xFFFAF6EE, 0xFFFFFDF8, 0xFFEFE7D6, true),
+    MINT("Miętowe", 0xFFEEF7F4, 0xFFFFFFFF, 0xFFD9EFE8, true),
+    LAVENDER("Lawendowe", 0xFFF3F0FA, 0xFFFFFFFF, 0xFFE6DFF5, true),
+    DARK("Granatowe", 0xFF081124, 0xFF122347, 0xFF1A315E, false),
+    AMOLED("Czarne (AMOLED)", 0xFF000000, 0xFF0D0D0D, 0xFF171717, false),
+    GRAPHITE("Grafitowe", 0xFF141619, 0xFF1E2228, 0xFF282D35, false),
+    FOREST("Ciemnozielone", 0xFF091A15, 0xFF102A22, 0xFF183D32, false),
+    PURPLE("Fioletowe", 0xFF170D26, 0xFF231538, 0xFF321E4F, false),
+    BURGUNDY("Bordowe", 0xFF210B12, 0xFF31121C, 0xFF451928, false)
 }
 
 data class ThemeAccentOption(
@@ -145,13 +158,15 @@ fun UsosPrzTheme(
         ThemeMode.CUSTOM -> {
             val onPrimary = if (customPrimary.luminance() > 0.45f) Color(0xFF081124) else Color.White
             val onSecondary = if (customSecondary.luminance() > 0.45f) Color(0xFF081124) else Color.White
-            val containerAlpha = if (customBaseBg == CustomBaseBg.LIGHT) 0.16f else 0.28f
-            val base = when (customBaseBg) {
-                CustomBaseBg.LIGHT -> PrzLightColorScheme
-                CustomBaseBg.DARK -> PrzDarkColorScheme
-                CustomBaseBg.AMOLED -> PrzAmoledColorScheme
-            }
+            val containerAlpha = if (customBaseBg.isLight) 0.16f else 0.28f
+            val base = if (customBaseBg.isLight) PrzLightColorScheme else PrzDarkColorScheme
             base.copy(
+                background = Color(customBaseBg.bgLong),
+                surface = Color(customBaseBg.surfaceLong),
+                surfaceVariant = Color(customBaseBg.surfaceVariantLong),
+                onBackground = if (customBaseBg.isLight) Color(0xFF0E1D3B) else Color.White,
+                onSurface = if (customBaseBg.isLight) Color(0xFF0E1D3B) else Color.White,
+                onSurfaceVariant = if (customBaseBg.isLight) Color(0xFF455A64) else Color(0xFFB0B8C5),
                 primary = customPrimary,
                 onPrimary = onPrimary,
                 primaryContainer = customSecondary.copy(alpha = containerAlpha),
@@ -159,7 +174,7 @@ fun UsosPrzTheme(
                 secondary = customSecondary,
                 onSecondary = onSecondary,
                 secondaryContainer = customSecondary.copy(alpha = containerAlpha),
-                onSecondaryContainer = if (customBaseBg == CustomBaseBg.LIGHT) Color(0xFF0E1D3B) else Color.White,
+                onSecondaryContainer = if (customBaseBg.isLight) Color(0xFF0E1D3B) else Color.White,
                 tertiary = customSecondary
             )
         }

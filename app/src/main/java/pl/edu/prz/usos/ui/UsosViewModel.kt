@@ -27,7 +27,10 @@ import pl.edu.prz.usos.data.remote.GitHubReleaseInfo
 import pl.edu.prz.usos.data.remote.IcalParser
 import pl.edu.prz.usos.data.remote.PeiClassItem
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
+import pl.edu.prz.usos.data.remote.PeiGroupEntry
+import pl.edu.prz.usos.data.remote.PeiViewType
 import pl.edu.prz.usos.data.remote.PrzAcademicCalendarRepository
+import pl.edu.prz.usos.data.remote.PrzBusinessCardFetcher
 import pl.edu.prz.usos.data.remote.UsosApiClient
 import pl.edu.prz.usos.notifications.UsosSyncWorker
 import java.io.File
@@ -94,54 +97,123 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingPersonProfile = MutableStateFlow(false)
     val isLoadingPersonProfile: StateFlow<Boolean> = _isLoadingPersonProfile.asStateFlow()
 
+    private val _matchingGeneralTeacher = MutableStateFlow<PeiGroupEntry?>(null)
+    val matchingGeneralTeacher: StateFlow<PeiGroupEntry?> = _matchingGeneralTeacher.asStateFlow()
+
+    private val _pendingGeneralTeacher = MutableStateFlow<PeiGroupEntry?>(null)
+    val pendingGeneralTeacher: StateFlow<PeiGroupEntry?> = _pendingGeneralTeacher.asStateFlow()
+
     fun loadPersonProfile(person: GroupPerson) {
-        if (person.id.isBlank()) return
+        val cleanName = person.displayName.trim()
+        if (person.id.isBlank() && cleanName.isBlank()) return
         viewModelScope.launch {
-            _selectedPersonProfile.value = PersonProfile(
+            _matchingGeneralTeacher.value = null
+            val cached = if (person.id.isNotBlank()) {
+                repository.getCachedPersonProfile(person.id)
+            } else {
+                repository.findCachedPersonProfileByName(cleanName)
+            }
+
+            val initialProfile = cached ?: PersonProfile(
                 id = person.id,
-                displayName = person.displayName,
+                displayName = cleanName.ifBlank { "Osoba" },
                 photoUrl = person.photoUrl
             )
+            _selectedPersonProfile.value = initialProfile
+
+            // Sprawdź w tle dopasowanie w Planie Ogólnym prowadzących (WEiI)
+            launch {
+                val matched = findTeacherInGeneralSchedule(initialProfile.displayName)
+                if (matched != null) {
+                    _matchingGeneralTeacher.value = matched
+                }
+            }
+
             _isLoadingPersonProfile.value = true
             try {
-                _selectedPersonProfile.value = apiClient.fetchPersonProfile(person)
+                var current = initialProfile
+                if (authPrefs.isLoggedIn) {
+                    val target = when {
+                        person.id.isNotBlank() -> person
+                        cached != null && cached.id.isNotBlank() -> GroupPerson(
+                            id = cached.id,
+                            displayName = cached.displayName,
+                            photoUrl = cached.photoUrl
+                        )
+                        else -> apiClient.searchPersonByName(cleanName)
+                    }
+                    if (target != null && target.id.isNotBlank()) {
+                        current = apiClient.fetchPersonProfile(target)
+                        _selectedPersonProfile.value = current
+                    }
+                }
+
+                val enriched = PrzBusinessCardFetcher.enrichFromBusinessCard(current)
+                _selectedPersonProfile.value = enriched
+                if (enriched.id.isNotBlank()) {
+                    repository.savePersonProfile(enriched)
+                }
+
+                if (_matchingGeneralTeacher.value == null) {
+                    val matched = findTeacherInGeneralSchedule(enriched.displayName)
+                    if (matched != null) {
+                        _matchingGeneralTeacher.value = matched
+                    }
+                }
             } catch (_: Exception) {
-                // Keep basic profile with name & photo if detailed request fails
+                // Keep cached local profile if network fails
             } finally {
                 _isLoadingPersonProfile.value = false
             }
         }
     }
 
+    private suspend fun findTeacherInGeneralSchedule(displayName: String): PeiGroupEntry? {
+        val cleanTokens = stripAcademicTitlesForMatch(displayName)
+        if (cleanTokens.size < 2) return null
+        val sem = PeiGeneralTimetableParser.availableSemesters().firstOrNull() ?: return null
+        val idx = runCatching {
+            PeiGeneralTimetableParser.fetchIndex(
+                context = getApplication(),
+                cacheKey = "${sem.code}_teachers",
+                url = sem.urlFor(PeiViewType.TEACHERS),
+                forceRefresh = false
+            )
+        }.getOrNull() ?: return null
+
+        return idx.groups.firstOrNull { entry ->
+            val entryTokens = stripAcademicTitlesForMatch(entry.groupName)
+            cleanTokens.all { t -> entryTokens.any { it.equals(t, ignoreCase = true) } }
+        }
+    }
+
+    private fun stripAcademicTitlesForMatch(raw: String): List<String> {
+        val titles = setOf("prof", "dr", "hab", "inż", "inz", "mgr", "lic", "doc", "lek", "ks", "zw", "nadzw")
+        return raw.trim()
+            .split(Regex("""[\s,]+"""))
+            .map { it.trim().trimEnd('.', ',') }
+            .filter { it.isNotBlank() && it.lowercase() !in titles }
+    }
+
+    fun openTeacherInGeneralSchedule(entry: PeiGroupEntry) {
+        _pendingGeneralTeacher.value = entry
+        clearPersonProfile()
+    }
+
+    fun consumePendingGeneralTeacher() {
+        _pendingGeneralTeacher.value = null
+    }
+
     fun clearPersonProfile() {
         _selectedPersonProfile.value = null
+        _matchingGeneralTeacher.value = null
         _isLoadingPersonProfile.value = false
     }
 
     fun openLecturerProfileByName(lecturerName: String) {
         val cleanName = lecturerName.trim()
         if (cleanName.isBlank()) return
-        viewModelScope.launch {
-            _selectedPersonProfile.value = PersonProfile(
-                id = "",
-                displayName = cleanName
-            )
-            if (!authPrefs.isLoggedIn) {
-                _isLoadingPersonProfile.value = false
-                return@launch
-            }
-            _isLoadingPersonProfile.value = true
-            try {
-                val found = apiClient.searchPersonByName(cleanName)
-                if (found != null) {
-                    _selectedPersonProfile.value = apiClient.fetchPersonProfile(found)
-                }
-            } catch (_: Exception) {
-                // Keep basic profile with lecturer name
-            } finally {
-                _isLoadingPersonProfile.value = false
-            }
-        }
+        loadPersonProfile(GroupPerson(id = "", displayName = cleanName))
     }
 
     fun findGroupForEvent(event: ScheduleEvent): CourseGroupItem? {
@@ -245,15 +317,27 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
 
-            _groupDetails.value = GroupDetails(
-                courseUnitId = group.courseId,
-                groupNumber = group.groupNumber,
-                lecturers = baseLecturers,
-                participants = emptyList(),
-                description = "",
-                upcomingClasses = localMatches,
-                note = if (!authPrefs.isLoggedIn) "Zaloguj się przez USOS OAuth, aby pobrać listę uczestników." else null
-            )
+            val cachedDetails = if (group.courseId.isNotBlank() && group.groupNumber.isNotBlank()) {
+                repository.getCachedGroupDetails(group.courseId, group.groupNumber)
+            } else null
+
+            _groupDetails.value = if (cachedDetails != null) {
+                cachedDetails.copy(
+                    lecturers = cachedDetails.lecturers.ifEmpty { baseLecturers },
+                    upcomingClasses = cachedDetails.upcomingClasses.ifEmpty { localMatches },
+                    note = if (!authPrefs.isLoggedIn) "Kopia lokalna (zaloguj się, aby odświeżyć)." else null
+                )
+            } else {
+                GroupDetails(
+                    courseUnitId = group.courseId,
+                    groupNumber = group.groupNumber,
+                    lecturers = baseLecturers,
+                    participants = emptyList(),
+                    description = "",
+                    upcomingClasses = localMatches,
+                    note = if (!authPrefs.isLoggedIn) "Zaloguj się przez USOS OAuth, aby pobrać listę uczestników." else null
+                )
+            }
 
             if (!authPrefs.isLoggedIn || group.courseId.isBlank() || group.groupNumber.isBlank()) {
                 return@launch
@@ -267,13 +351,19 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     localMatches
                 }
-                _groupDetails.value = remote.copy(
+                val merged = remote.copy(
                     lecturers = remote.lecturers.ifEmpty { baseLecturers },
                     upcomingClasses = mergedClasses
                 )
+                repository.saveGroupDetails(merged)
+                _groupDetails.value = merged
             } catch (e: Exception) {
                 _groupDetails.value = _groupDetails.value?.copy(
-                    note = "Nie udało się pobrać szczegółów z USOS: ${e.message}"
+                    note = if (cachedDetails != null) {
+                        "Kopia lokalna (offline): ${e.message}"
+                    } else {
+                        "Nie udało się pobrać szczegółów z USOS: ${e.message}"
+                    }
                 )
             } finally {
                 _isLoadingGroupDetails.value = false
@@ -500,10 +590,26 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         "Odświeżono oceny (${grades.size})."
     }
 
+    private val _lastTestsSyncStatus = MutableStateFlow<String?>(null)
+    val lastTestsSyncStatus: StateFlow<String?> = _lastTestsSyncStatus.asStateFlow()
+
     fun refreshTestsOnly() = runSingleModuleRefresh("sprawdziany") {
-        val tests = apiClient.fetchTests()
-        repository.saveSyncedTests(tests)
-        "Odświeżono sprawdziany (${tests.size})."
+        try {
+            val tests = apiClient.fetchTests()
+            repository.saveSyncedTests(tests)
+            val diag = if (tests.isEmpty()) apiClient.lastTestsDebugInfo else null
+            val msg = if (diag != null) {
+                "Odświeżono sprawdziany (0).\n$diag"
+            } else {
+                "Odświeżono sprawdziany (${tests.size})."
+            }
+            _lastTestsSyncStatus.value = msg
+            "Odświeżono sprawdziany (${tests.size})."
+        } catch (e: Exception) {
+            val err = "Błąd USOS (sprawdziany): ${e.message}"
+            _lastTestsSyncStatus.value = err
+            throw e
+        }
     }
 
     private var lastAutoSyncAtMs: Long = 0L
@@ -603,6 +709,18 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { fetchedGroups ->
                     repository.saveGroups(fetchedGroups)
                     groupsCount = fetchedGroups.size
+                    val topTerm = fetchedGroups.maxByOrNull { termSortKey(it.termId) }?.termId
+                    val activeGroups = fetchedGroups
+                        .filter { topTerm == null || it.termId == topTerm }
+                        .filter { it.courseId.isNotBlank() && it.groupNumber.isNotBlank() }
+                        .distinctBy { it.courseId to it.groupNumber }
+                        .take(15)
+                    for (g in activeGroups) {
+                        runCatching {
+                            val details = apiClient.fetchGroupDetails(g.courseId, g.groupNumber)
+                            repository.saveGroupDetails(details)
+                        }
+                    }
                 }
                 .onFailure { e -> errors.add("grupy: ${e.message}") }
         }

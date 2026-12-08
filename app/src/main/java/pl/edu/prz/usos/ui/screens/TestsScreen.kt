@@ -1,5 +1,6 @@
 package pl.edu.prz.usos.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -50,7 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.model.TestItem
+import pl.edu.prz.usos.data.model.termSortKey
 import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
+import pl.edu.prz.usos.ui.theme.PrzGold
 import pl.edu.prz.usos.ui.theme.PrzTeal
 import java.time.LocalDate
 
@@ -60,6 +66,7 @@ fun TestsScreen(
     tests: List<TestItem>,
     syncInfo: SyncInfo,
     isRefreshing: Boolean = false,
+    lastSyncDiagnostic: String? = null,
     onRefresh: () -> Unit = {},
     onAddManualTest: (
         courseName: String,
@@ -73,14 +80,53 @@ fun TestsScreen(
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedTest by remember { mutableStateOf<TestItem?>(null) }
+    var selectedCourseKey by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val groupedByCourse = remember(tests) {
+    BackHandler(enabled = selectedCourseKey != null) {
+        selectedCourseKey = null
+    }
+
+    val groupedBySemester = remember(tests) {
         tests
-            .sortedWith(compareBy<TestItem> { it.courseName }.thenBy { it.dateYmd }.thenBy { it.title })
-            .groupBy { it.courseName.ifBlank { "Inny przedmiot" } }
+            .groupBy { resolveTestTermId(it) to it.courseName.ifBlank { "Inny przedmiot" } }
+            .mapValues { (_, list) ->
+                list.sortedWith(
+                    compareByDescending<TestItem> { it.dateYmd }
+                        .thenByDescending { it.updatedAt }
+                        .thenBy { it.title }
+                )
+            }
+            .filter { (_, list) ->
+                list.any { !it.grade.isNullOrBlank() || it.points != null || it.nodeId == "manual" }
+            }
+            .entries
+            .groupBy { it.key.first }
+            .entries
+            .sortedByDescending { termSortKey(it.key) }
+            .map { (termId, courseEntries) ->
+                val sortedCourses = courseEntries
+                    .map { it.key.second to it.value }
+                    .sortedWith(
+                        compareByDescending<Pair<String, List<TestItem>>> { (_, list) ->
+                            list.maxOfOrNull { it.dateYmd } ?: ""
+                        }.thenBy { it.first }
+                    )
+                termId to sortedCourses
+            }
+    }
+
+    val selectedCourseTests = remember(groupedBySemester, selectedCourseKey) {
+        val key = selectedCourseKey ?: return@remember emptyList()
+        groupedBySemester
+            .firstOrNull { it.first == key.first }
+            ?.second
+            ?.firstOrNull { it.first == key.second }
+            ?.second
+            .orEmpty()
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
@@ -98,21 +144,40 @@ fun TestsScreen(
         ) {
             val header = LocalAppHeaderColors.current
             Surface(color = header.background, contentColor = header.content, shadowElevation = 4.dp) {
-                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text(
-                        text = "Sprawdziany i punkty",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(13.dp), tint = header.accent)
-                        Spacer(Modifier.width(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selectedCourseKey != null) {
+                        IconButton(
+                            onClick = { selectedCourseKey = null },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Wróć do listy przedmiotów",
+                                tint = header.content
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = formatSyncLabel("Kopia lokalna", syncInfo.lastTestsSync),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = header.subContent
+                            text = selectedCourseKey?.second ?: "Sprawdziany i punkty",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
                         )
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(13.dp), tint = header.accent)
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = selectedCourseKey?.let { "Semestr ${it.first}" }
+                                    ?: formatSyncLabel("Kopia lokalna", syncInfo.lastTestsSync),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = header.subContent
+                            )
+                        }
                     }
                 }
             }
@@ -122,17 +187,51 @@ fun TestsScreen(
                 onRefresh = onRefresh,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) {
-                if (groupedByCourse.isEmpty()) {
+                if (selectedCourseKey != null) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 84.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "back_to_courses") {
+                            TextButton(
+                                onClick = { selectedCourseKey = null },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Text("← Wróć do listy przedmiotów")
+                            }
+                        }
+                        items(selectedCourseTests, key = { it.id }) { test ->
+                            TestCard(
+                                test = test,
+                                onClick = { selectedTest = test },
+                                onDelete = { onDeleteTest(test.id) }
+                            )
+                        }
+                    }
+                } else if (groupedBySemester.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Brak zapisanych sprawdzianów.\nZsynchronizuj z USOS PRz w zakładce Ustawienia.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFF607D8B),
-                            modifier = Modifier.padding(24.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Brak przedmiotów z ocenami lub punktami.\nZsynchronizuj z USOS PRz w zakładce Ustawienia lub przeciągnij w dół.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF607D8B)
+                            )
+                            if (!lastSyncDiagnostic.isNullOrBlank()) {
+                                Text(
+                                    text = lastSyncDiagnostic,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -140,36 +239,58 @@ fun TestsScreen(
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 84.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        groupedByCourse.forEach { (courseName, courseTests) ->
-                            item(key = "course_header_$courseName") {
+                        groupedBySemester.forEach { (termId, coursesInTerm) ->
+                            item(key = "term_header_$termId") {
+                                Text(
+                                    text = if (termId == "Inny semestr") termId else "Semestr $termId",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrzGold,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp, end = 4.dp)
+                                )
+                            }
+                            items(
+                                items = coursesInTerm,
+                                key = { (courseName, _) -> "course_${termId}_$courseName" }
+                            ) { (courseName, courseTests) ->
                                 val gradedCount = courseTests.count { !it.grade.isNullOrBlank() || it.points != null }
-                                Row(
+                                val latestDate = courseTests.firstOrNull { it.dateYmd.isNotBlank() }?.dateYmd
+                                Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 6.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .clickable { selectedCourseKey = termId to courseName },
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text(
-                                        text = courseName,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "$gradedCount/${courseTests.size} ocenionych",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = courseName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = listOfNotNull(
+                                                    "$gradedCount/${courseTests.size} ocenionych",
+                                                    latestDate?.let { "Ost.: $it" }
+                                                ).joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = "Zobacz oceny z przedmiotu",
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                            }
-                            items(courseTests, key = { it.id }) { test ->
-                                TestCard(
-                                    test = test,
-                                    onClick = { selectedTest = test },
-                                    onDelete = { onDeleteTest(test.id) }
-                                )
                             }
                         }
                     }
@@ -433,4 +554,15 @@ private fun AddTestDialog(
             TextButton(onClick = onDismiss) { Text("Anuluj") }
         }
     )
+}
+
+internal fun resolveTestTermId(test: TestItem): String {
+    if (test.termId.isNotBlank()) return test.termId
+    val d = test.dateYmd.trim()
+    if (d.matches(Regex("""\d{4}/\d{2}[ZL].*"""))) return d
+    val date = runCatching { LocalDate.parse(d.take(10)) }.getOrNull() ?: return "Inny semestr"
+    val startYear = if (date.monthValue >= 10) date.year else date.year - 1
+    val suffix = if (date.monthValue >= 10 || date.monthValue <= 2) "Z" else "L"
+    val nextShort = ((startYear + 1) % 100).toString().padStart(2, '0')
+    return "$startYear/$nextShort$suffix"
 }

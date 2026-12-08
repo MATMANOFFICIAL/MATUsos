@@ -132,6 +132,9 @@ private enum class GeneralSourceMode(
 @Composable
 fun GeneralScheduleScreen(
     selectedFaculty: PrzFaculty = PrzFaculty.WEII,
+    pendingTeacher: PeiGroupEntry? = null,
+    onConsumePendingTeacher: () -> Unit = {},
+    onOpenLecturer: (String) -> Unit = {},
     onImportToSchedule: (groupName: String, classes: List<PeiClassItem>, currentWeekType: String) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
@@ -297,6 +300,21 @@ fun GeneralScheduleScreen(
         ) {
             loadSource(forceRefresh = false)
         }
+    }
+
+    LaunchedEffect(pendingTeacher) {
+        val teacher = pendingTeacher ?: return@LaunchedEffect
+        prefs.edit().putString("table_id_${GeneralSourceMode.WEII_TEACHERS.name}", teacher.tableId).apply()
+        val latestSem = semesters.firstOrNull()
+        if (latestSem != null && selectedSemester != latestSem) {
+            selectedSemester = latestSem
+        }
+        if (sourceMode != GeneralSourceMode.WEII_TEACHERS) {
+            sourceMode = GeneralSourceMode.WEII_TEACHERS
+        } else {
+            loadSource(forceRefresh = false)
+        }
+        onConsumePendingTeacher()
     }
 
     val dayClasses = remember(groupClasses, selectedDay, selectedWeek) {
@@ -574,7 +592,7 @@ fun GeneralScheduleScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(dayClasses) { item ->
-                    PeiClassCard(item)
+                    PeiClassCard(item = item, onOpenLecturer = onOpenLecturer)
                 }
             }
         }
@@ -767,7 +785,10 @@ private fun FacultyWebViewer(
 }
 
 @Composable
-private fun PeiClassCard(item: PeiClassItem) {
+private fun PeiClassCard(
+    item: PeiClassItem,
+    onOpenLecturer: (String) -> Unit = {}
+) {
     val badgeColor = when {
         item.activityType.contains("Wykład", ignoreCase = true) -> PrzGold
         item.activityType.contains("Lab", ignoreCase = true) -> PrzTeal
@@ -840,13 +861,22 @@ private fun PeiClassCard(item: PeiClassItem) {
                 }
                 if (item.teacher.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val primaryTeacher = item.teacher.split(",").firstOrNull()?.trim().orEmpty()
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = primaryTeacher.isNotBlank()) {
+                                onOpenLecturer(primaryTeacher)
+                            }
+                            .padding(vertical = 2.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = item.teacher,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

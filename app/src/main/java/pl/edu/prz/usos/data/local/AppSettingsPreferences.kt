@@ -50,6 +50,7 @@ enum class AppModule(
     COURSES("courses", "Katalog przedmiotów", "Sylabusy, opisy i punkty ECTS", "services/courses/search", ModulePlacement.TILE),
     PEOPLE("people", "Katalog osób", "Wyszukiwarka pracowników i studentów", "services/users/search2", ModulePlacement.TILE),
     BUILDINGS("buildings", "Budynki i sale", "Mapa kampusów PRz i indeks sal", "services/geo/building_index", ModulePlacement.TILE),
+    BUILDINGS_MAP("buildings_map", "Mapa budynków PRz", "Interaktywna mapa kampusów i budynków", "services/geo/building_index", ModulePlacement.TILE),
     PROGRAMS("programs", "Programy studiów", "Twoje kierunki, specjalności i etapy", "services/progs/student", ModulePlacement.TILE),
     THESES("theses", "Prace dyplomowe", "Tematy prac inżynierskich i magisterskich", "services/theses/user", ModulePlacement.TILE)
 }
@@ -97,6 +98,44 @@ class AppSettingsPreferences(context: Context) {
     fun setAutoCheckUpdates(enabled: Boolean) {
         prefs.edit().putBoolean("auto_check_updates", enabled).apply()
         _autoCheckUpdates.value = enabled
+    }
+
+    private val _startScreenMode = MutableStateFlow(prefs.getString("start_screen_mode", START_FIRST_TAB) ?: START_FIRST_TAB)
+    val startScreenMode: StateFlow<String> = _startScreenMode.asStateFlow()
+
+    fun setStartScreenMode(mode: String) {
+        prefs.edit().putString("start_screen_mode", mode).apply()
+        _startScreenMode.value = mode
+    }
+
+    fun setLastActiveModule(module: AppModule) {
+        prefs.edit().putString("last_active_module", module.id).apply()
+    }
+
+    fun resolveInitialModule(visibleTabs: List<AppModule>, modulesConfig: List<ModuleConfig>): AppModule {
+        val fallback = visibleTabs.firstOrNull() ?: AppModule.ACCOUNT
+        val mode = _startScreenMode.value
+        val targetId = when (mode) {
+            START_FIRST_TAB -> return fallback
+            START_LAST_VISITED -> prefs.getString("last_active_module", null) ?: return fallback
+            else -> mode
+        }
+        val target = AppModule.entries.firstOrNull { it.id == targetId } ?: return fallback
+        val isVisible = modulesConfig.any {
+            it.module == target && it.placement != ModulePlacement.HIDDEN
+        }
+        return if (isVisible) target else fallback
+    }
+
+    fun describeStartScreenMode(mode: String): String = when (mode) {
+        START_FIRST_TAB -> "Pierwsza widoczna zakładka"
+        START_LAST_VISITED -> "Ostatnio otwarty ekran"
+        else -> AppModule.entries.firstOrNull { it.id == mode }?.label ?: "Pierwsza widoczna zakładka"
+    }
+
+    companion object {
+        const val START_FIRST_TAB = "FIRST_TAB"
+        const val START_LAST_VISITED = "LAST_VISITED"
     }
 
     private fun loadFaculty(): PrzFaculty {

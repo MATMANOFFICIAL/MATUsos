@@ -27,14 +27,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,6 +83,7 @@ import pl.edu.prz.usos.data.model.CourseGroupItem
 import pl.edu.prz.usos.data.model.GroupDetails
 import pl.edu.prz.usos.data.model.GroupPerson
 import pl.edu.prz.usos.data.model.PersonProfile
+import pl.edu.prz.usos.data.remote.PeiGroupEntry
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.model.termSortKey
 import pl.edu.prz.usos.ui.theme.LocalAppHeaderColors
@@ -363,7 +370,7 @@ private fun GroupDetailsDialog(
                     lecturerProfiles.forEach { lec ->
                         GroupPersonRow(
                             person = lec,
-                            onClick = if (lec.id.isNotBlank()) ({ onSelectPerson(lec) }) else null
+                            onClick = if (lec.id.isNotBlank() || lec.displayName.isNotBlank()) ({ onSelectPerson(lec) }) else null
                         )
                     }
                 }
@@ -422,7 +429,7 @@ private fun GroupDetailsDialog(
                     participantProfiles.forEach { student ->
                         GroupPersonRow(
                             person = student,
-                            onClick = if (student.id.isNotBlank()) ({ onSelectPerson(student) }) else null
+                            onClick = if (student.id.isNotBlank() || student.displayName.isNotBlank()) ({ onSelectPerson(student) }) else null
                         )
                     }
                 } else if (!isLoading) {
@@ -451,7 +458,7 @@ private fun GroupDetailsDialog(
 private val avatarBitmapCache = mutableMapOf<String, ImageBitmap>()
 
 @Composable
-private fun UsosAvatar(
+fun UsosAvatar(
     photoUrl: String?,
     displayName: String,
     size: Dp
@@ -549,6 +556,8 @@ private fun GroupPersonRow(
 fun PersonProfileDialog(
     profile: PersonProfile,
     isLoading: Boolean,
+    matchingGeneralTeacher: PeiGroupEntry? = null,
+    onOpenGeneralSchedule: (PeiGroupEntry) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -608,6 +617,42 @@ fun PersonProfileDialog(
                     )
                 }
 
+                if (!profile.department.isNullOrBlank() || !profile.position.isNullOrBlank()) {
+                    HorizontalDivider()
+                    profile.department?.takeIf { it.isNotBlank() }?.let { dept ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Apartment, contentDescription = null, modifier = Modifier.size(16.dp), tint = PrzGold)
+                            Spacer(Modifier.width(8.dp))
+                            Text(dept, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    profile.position?.takeIf { it.isNotBlank() }?.let { pos ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Work, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Stanowisko: $pos", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+
+                if (!profile.phone.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${profile.phone.trim()}"))
+                                runCatching { context.startActivity(intent) }
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(18.dp), tint = PrzGold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(profile.phone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
                 if (profile.programmes.isNotEmpty()) {
                     HorizontalDivider()
                     Text("Kierunki studiów", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -618,15 +663,37 @@ fun PersonProfileDialog(
 
                 if (!profile.room.isNullOrBlank()) {
                     HorizontalDivider()
-                    Text("Pokój: ${profile.room}", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = PrzGold)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pokój / sala: ${profile.room}", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
 
                 if (!profile.officeHours.isNullOrBlank()) {
                     LinkifiedText("Konsultacje: ${profile.officeHours}", style = MaterialTheme.typography.bodySmall)
                 }
 
+                if (!profile.bio.isNullOrBlank()) {
+                    HorizontalDivider()
+                    Text("Życiorys naukowy", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(profile.bio, style = MaterialTheme.typography.bodySmall)
+                }
+
                 if (!profile.homepageUrl.isNullOrBlank()) {
-                    LinkifiedText("Strona: ${profile.homepageUrl}", style = MaterialTheme.typography.labelSmall)
+                    LinkifiedText("Wizytówka / Strona: ${profile.homepageUrl}", style = MaterialTheme.typography.labelSmall)
+                }
+
+                if (matchingGeneralTeacher != null) {
+                    HorizontalDivider()
+                    Button(
+                        onClick = { onOpenGeneralSchedule(matchingGeneralTeacher) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Plan zajęć prowadzącego (Plan Ogólny)")
+                    }
                 }
             }
         },

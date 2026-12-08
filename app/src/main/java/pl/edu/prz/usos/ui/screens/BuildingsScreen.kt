@@ -91,6 +91,7 @@ private data class IndexedRoom(
 @Composable
 fun BuildingsAndRoomsScreen(
     authPrefs: AuthPreferences,
+    initialBuilding: BuildingSummary? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -242,6 +243,12 @@ fun BuildingsAndRoomsScreen(
             } finally {
                 isLoading = false
             }
+        }
+    }
+
+    LaunchedEffect(initialBuilding) {
+        if (initialBuilding != null) {
+            openBuilding(initialBuilding)
         }
     }
 

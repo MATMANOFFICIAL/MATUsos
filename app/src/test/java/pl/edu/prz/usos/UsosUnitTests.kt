@@ -9,6 +9,7 @@ import pl.edu.prz.usos.data.remote.FacultyScheduleScraper
 import pl.edu.prz.usos.data.remote.IcalParser
 import pl.edu.prz.usos.data.remote.OAuth1Signer
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
+import pl.edu.prz.usos.data.remote.PrzAcademicCalendarRepository
 import pl.edu.prz.usos.widget.ScheduleWidgetProvider
 import java.net.URL
 
@@ -141,5 +142,16 @@ class UsosUnitTests {
         val terms = listOf("2025/26Z", "2026/27Z", "2025/26L", "2026/27L")
         val sorted = terms.sortedByDescending { termSortKey(it) }
         assertEquals(listOf("2026/27L", "2026/27Z", "2025/26L", "2025/26Z"), sorted)
+    }
+
+    @Test
+    fun przAcademicCalendar_resolvesWeekAAndWeekB() {
+        val cal = PrzAcademicCalendarRepository.getBuiltinFallback(java.time.LocalDate.of(2026, 12, 8))
+        assertEquals("B", cal.weekTypeFor(java.time.LocalDate.of(2026, 12, 8)))
+        assertEquals("A", cal.weekTypeFor(java.time.LocalDate.of(2026, 12, 14)))
+        assertEquals("A", cal.weekTypeFor(java.time.LocalDate.of(2026, 10, 5)))
+        assertEquals("B", cal.weekTypeFor(java.time.LocalDate.of(2027, 1, 7)))
+        assertEquals("A", cal.weekTypeFor(java.time.LocalDate.of(2027, 3, 1)))
+        assertEquals("B", cal.weekTypeFor(java.time.LocalDate.of(2027, 3, 8)))
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.edu.prz.usos.data.local.AppModule
+import pl.edu.prz.usos.data.local.AppSettingsPreferences
 import pl.edu.prz.usos.data.local.ModuleConfig
 import pl.edu.prz.usos.data.local.ModulePlacement
 import pl.edu.prz.usos.data.local.NotificationSettings
@@ -118,7 +119,9 @@ fun AccountScreen(
     appUpdateState: AppUpdateState,
     onCheckUpdatesNow: () -> Unit,
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
-    onRetryInstallUpdate: () -> Unit
+    onRetryInstallUpdate: () -> Unit,
+    startScreenMode: String = AppSettingsPreferences.START_FIRST_TAB,
+    onStartScreenModeChange: (String) -> Unit = {}
 ) {
     var baseUrl by remember { mutableStateOf(authPrefs.baseUrl) }
     var consumerKey by remember { mutableStateOf(authPrefs.consumerKey) }
@@ -128,6 +131,7 @@ fun AccountScreen(
         BuildConfig.DEFAULT_USOS_CONSUMER_SECRET.isNotBlank()
     var showAdvancedApiKeys by remember { mutableStateOf(!hasBundledKeys) }
     var showLayoutEditor by remember { mutableStateOf(false) }
+    var showStartScreenPicker by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -189,13 +193,29 @@ fun AccountScreen(
                     }
                     if (themeMode == ThemeMode.CUSTOM) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Tło bazowe:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Kolor tła (${customBaseBg.label}):",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             CustomBaseBg.entries.forEach { bg ->
-                                FilterChip(
-                                    selected = customBaseBg == bg,
-                                    onClick = { onCustomBaseBgChange(bg) },
-                                    label = { Text(bg.label) }
+                                val isSelected = customBaseBg == bg
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(bg.bgLong))
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onCustomBaseBgChange(bg) }
                                 )
                             }
                         }
@@ -529,6 +549,24 @@ fun AccountScreen(
                     ) {
                         Text("Dostosuj układ i kolejność")
                     }
+                    Spacer(Modifier.height(8.dp))
+                    val startLabel = when (startScreenMode) {
+                        AppSettingsPreferences.START_FIRST_TAB -> "Pierwsza widoczna zakładka"
+                        AppSettingsPreferences.START_LAST_VISITED -> "Ostatnio otwarty ekran"
+                        else -> AppModule.entries.firstOrNull { it.id == startScreenMode }?.label ?: "Pierwsza widoczna zakładka"
+                    }
+                    Text(
+                        "Ekran startowy: $startLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = { showStartScreenPicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Zmień ekran startowy aplikacji")
+                    }
                 }
             }
 
@@ -666,6 +704,97 @@ fun AccountScreen(
             onReset = onResetModules,
             onDismiss = { showLayoutEditor = false }
         )
+    }
+
+    if (showStartScreenPicker) {
+        val selectableModules = modulesConfig
+            .filter { it.placement != ModulePlacement.HIDDEN }
+            .map { it.module }
+        AlertDialog(
+            onDismissRequest = { showStartScreenPicker = false },
+            title = { Text("Domyślny ekran startowy", fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(modifier = Modifier.height(360.dp)) {
+                    item {
+                        StartScreenOptionRow(
+                            title = "Pierwsza widoczna zakładka",
+                            subtitle = "Domyślnie pierwsza zakładka z paska dolnego",
+                            selected = startScreenMode == AppSettingsPreferences.START_FIRST_TAB,
+                            onClick = {
+                                onStartScreenModeChange(AppSettingsPreferences.START_FIRST_TAB)
+                                showStartScreenPicker = false
+                            }
+                        )
+                        HorizontalDivider()
+                    }
+                    item {
+                        StartScreenOptionRow(
+                            title = "Ostatnio otwarty ekran",
+                            subtitle = "Wznawia ekran, na którym ostatnio zakończono",
+                            selected = startScreenMode == AppSettingsPreferences.START_LAST_VISITED,
+                            onClick = {
+                                onStartScreenModeChange(AppSettingsPreferences.START_LAST_VISITED)
+                                showStartScreenPicker = false
+                            }
+                        )
+                        HorizontalDivider()
+                    }
+                    itemsIndexed(selectableModules, key = { _, m -> m.id }) { _, mod ->
+                        StartScreenOptionRow(
+                            title = mod.label,
+                            subtitle = mod.subtitle,
+                            selected = startScreenMode == mod.id,
+                            onClick = {
+                                onStartScreenModeChange(mod.id)
+                                showStartScreenPicker = false
+                            }
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStartScreenPicker = false }) { Text("Zamknij") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StartScreenOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (selected) {
+            Text(
+                text = "✓",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 

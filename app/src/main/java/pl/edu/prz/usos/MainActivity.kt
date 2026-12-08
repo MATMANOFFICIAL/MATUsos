@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Class
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Grade
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.People
@@ -89,6 +90,7 @@ import pl.edu.prz.usos.widget.ScheduleWidgetProvider
 class MainActivity : ComponentActivity() {
 
     private val viewModel: UsosViewModel by viewModels()
+    private var pendingWidgetPlanOpen by mutableStateOf(false)
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -148,6 +150,8 @@ class MainActivity : ComponentActivity() {
                 val isLoadingGroupDetails by viewModel.isLoadingGroupDetails.collectAsState()
                 val selectedPersonProfile by viewModel.selectedPersonProfile.collectAsState()
                 val isLoadingPersonProfile by viewModel.isLoadingPersonProfile.collectAsState()
+                val matchingGeneralTeacher by viewModel.matchingGeneralTeacher.collectAsState()
+                val pendingGeneralTeacher by viewModel.pendingGeneralTeacher.collectAsState()
                 val gradeDistribution by viewModel.gradeDistribution.collectAsState()
                 val isLoadingGradeDistribution by viewModel.isLoadingGradeDistribution.collectAsState()
 
@@ -155,7 +159,9 @@ class MainActivity : ComponentActivity() {
                 val notificationSettings by viewModel.settingsPrefs.notifications.collectAsState()
                 val syncSettings by viewModel.settingsPrefs.syncSettings.collectAsState()
                 val selectedFaculty by viewModel.settingsPrefs.faculty.collectAsState()
+                val lastTestsSyncStatus by viewModel.lastTestsSyncStatus.collectAsState()
                 val autoCheckUpdates by viewModel.settingsPrefs.autoCheckUpdates.collectAsState()
+                val startScreenMode by viewModel.settingsPrefs.startScreenMode.collectAsState()
                 val appUpdateState by viewModel.appUpdateState.collectAsState()
 
                 val visibleTabs = remember(modulesConfig) {
@@ -163,7 +169,21 @@ class MainActivity : ComponentActivity() {
                         .filter { it.placement == ModulePlacement.TAB }
                         .map { it.module }
                 }
-                var activeModule by remember { mutableStateOf(visibleTabs.firstOrNull() ?: AppModule.ACCOUNT) }
+                var activeModule by remember {
+                    mutableStateOf(
+                        if (pendingWidgetPlanOpen) AppModule.PLAN
+                        else viewModel.settingsPrefs.resolveInitialModule(visibleTabs, modulesConfig)
+                    )
+                }
+                LaunchedEffect(pendingWidgetPlanOpen) {
+                    if (pendingWidgetPlanOpen) {
+                        activeModule = AppModule.PLAN
+                        pendingWidgetPlanOpen = false
+                    }
+                }
+                LaunchedEffect(activeModule) {
+                    viewModel.settingsPrefs.setLastActiveModule(activeModule)
+                }
                 LaunchedEffect(visibleTabs) {
                     if (activeModule !in visibleTabs && modulesConfig.none { it.module == activeModule && it.placement == ModulePlacement.TILE }) {
                         activeModule = visibleTabs.firstOrNull() ?: AppModule.ACCOUNT
@@ -229,6 +249,9 @@ class MainActivity : ComponentActivity() {
                             )
                             AppModule.GENERAL -> GeneralScheduleScreen(
                                 selectedFaculty = selectedFaculty,
+                                pendingTeacher = pendingGeneralTeacher,
+                                onConsumePendingTeacher = viewModel::consumePendingGeneralTeacher,
+                                onOpenLecturer = viewModel::openLecturerProfileByName,
                                 onImportToSchedule = viewModel::importFromPeiGeneral
                             )
                             AppModule.GROUPS -> GroupsScreen(
@@ -257,6 +280,7 @@ class MainActivity : ComponentActivity() {
                                 tests = tests,
                                 syncInfo = syncInfo,
                                 isRefreshing = isSyncing,
+                                lastSyncDiagnostic = lastTestsSyncStatus,
                                 onRefresh = viewModel::refreshTestsOnly,
                                 onAddManualTest = viewModel::addManualTest,
                                 onDeleteTest = viewModel::deleteTest
@@ -265,6 +289,8 @@ class MainActivity : ComponentActivity() {
                                 modulesConfig = modulesConfig,
                                 authPrefs = viewModel.authPrefs,
                                 selectedFaculty = selectedFaculty,
+                                repository = viewModel.repository,
+                                onSelectPerson = viewModel::loadPersonProfile,
                                 onOpenCoreModule = { target -> activeModule = target }
                             )
                             AppModule.ACCOUNT -> AccountScreen(
@@ -353,11 +379,15 @@ class MainActivity : ComponentActivity() {
                                 appUpdateState = appUpdateState,
                                 onCheckUpdatesNow = { viewModel.checkForAppUpdates(manual = true) },
                                 onDownloadUpdate = viewModel::downloadAndInstallUpdate,
-                                onRetryInstallUpdate = viewModel::retryInstallDownloadedUpdate
+                                onRetryInstallUpdate = viewModel::retryInstallDownloadedUpdate,
+                                startScreenMode = startScreenMode,
+                                onStartScreenModeChange = viewModel.settingsPrefs::setStartScreenMode
                             )
                             else -> MoreHubScreen(
                                 modulesConfig = listOf(ModuleConfig(activeModule, ModulePlacement.TILE)),
                                 authPrefs = viewModel.authPrefs,
+                                repository = viewModel.repository,
+                                onSelectPerson = viewModel::loadPersonProfile,
                                 onOpenCoreModule = { target -> activeModule = target }
                             )
                         }
@@ -368,6 +398,11 @@ class MainActivity : ComponentActivity() {
                     PersonProfileDialog(
                         profile = profile,
                         isLoading = isLoadingPersonProfile,
+                        matchingGeneralTeacher = matchingGeneralTeacher,
+                        onOpenGeneralSchedule = { entry ->
+                            viewModel.openTeacherInGeneralSchedule(entry)
+                            activeModule = AppModule.GENERAL
+                        },
                         onDismiss = viewModel::clearPersonProfile
                     )
                 }
@@ -445,7 +480,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        val data = intent?.data ?: return
+        if (intent == null) return
+        if (intent.action == ScheduleWidgetProvider.ACTION_OPEN_PLAN) {
+            pendingWidgetPlanOpen = true
+            intent.getStringExtra(ScheduleWidgetProvider.EXTRA_TARGET_DATE_YMD)?.let { ymd ->
+                runCatching { java.time.LocalDate.parse(ymd) }.getOrNull()?.let { date ->
+                    viewModel.selectDate(date)
+                }
+            }
+            return
+        }
+        val data = intent.data ?: return
         if (data.scheme == "usosprz" && data.host == "oauth") {
             viewModel.handleOAuthCallback(data)
         }
@@ -467,6 +512,7 @@ private fun moduleIcon(mod: AppModule) = when (mod) {
     AppModule.COURSES -> Icons.Default.Book
     AppModule.PEOPLE -> Icons.Default.People
     AppModule.BUILDINGS -> Icons.Default.Apartment
+    AppModule.BUILDINGS_MAP -> Icons.Default.Map
     AppModule.PROGRAMS -> Icons.Default.School
     AppModule.THESES -> Icons.Default.AccountBalance
 }

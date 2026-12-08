@@ -74,30 +74,48 @@ data class PrzAcademicCalendarData(
         }
     }
 
-    fun weekTypeFor(date: LocalDate, fallbackTodayWeekType: String, today: LocalDate = LocalDate.now()): String {
+    fun weekTypeFor(date: LocalDate, fallbackTodayWeekType: String = "A", today: LocalDate = LocalDate.now()): String {
         val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val mondayYmd = monday.format(DateTimeFormatter.ISO_LOCAL_DATE)
         weekTypeByMonday[mondayYmd]?.let { return it }
 
-        // Count teaching weeks between today's Monday and target Monday, skipping break/non-teaching weeks
         val todayMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val otherWeek = if (fallbackTodayWeekType == "A") "B" else "A"
-        if (monday == todayMonday) return fallbackTodayWeekType
+        val todayYmd = todayMonday.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val anchorWeekType = weekTypeByMonday[todayYmd] ?: fallbackTodayWeekType
+        val otherWeek = if (anchorWeekType == "A") "B" else "A"
+        if (monday == todayMonday) {
+            if (weekTypeByMonday.isNotEmpty()) {
+                val nearest = weekTypeByMonday.entries
+                    .mapNotNull { (k, v) -> runCatching { LocalDate.parse(k) to v }.getOrNull() }
+                    .minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(it.first, monday)) }
+                if (nearest != null) {
+                    val diff = countTeachingWeeksBetween(nearest.first, monday)
+                    val nearestOther = if (nearest.second == "A") "B" else "A"
+                    return if (diff % 2 == 0) nearest.second else nearestOther
+                }
+            }
+            return anchorWeekType
+        }
 
+        val teachingWeeksDiff = countTeachingWeeksBetween(todayMonday, monday)
+        return if (teachingWeeksDiff % 2 == 0) anchorWeekType else otherWeek
+    }
+
+    private fun countTeachingWeeksBetween(fromMonday: LocalDate, toMonday: LocalDate): Int {
         var teachingWeeksDiff = 0
-        var cursor = todayMonday
-        if (monday.isAfter(todayMonday)) {
-            while (cursor.isBefore(monday)) {
+        var cursor = fromMonday
+        if (toMonday.isAfter(fromMonday)) {
+            while (cursor.isBefore(toMonday)) {
                 cursor = cursor.plusWeeks(1)
                 if (hasAnyTeachingDayInWeek(cursor)) teachingWeeksDiff++
             }
         } else {
-            while (cursor.isAfter(monday)) {
+            while (cursor.isAfter(toMonday)) {
                 if (hasAnyTeachingDayInWeek(cursor)) teachingWeeksDiff++
                 cursor = cursor.minusWeeks(1)
             }
         }
-        return if (teachingWeeksDiff % 2 == 0) fallbackTodayWeekType else otherWeek
+        return teachingWeeksDiff
     }
 
     private fun hasAnyTeachingDayInWeek(monday: LocalDate): Boolean {
@@ -108,7 +126,7 @@ data class PrzAcademicCalendarData(
     }
 
     companion object {
-        private fun isPolishPublicHoliday(date: LocalDate): Boolean {
+        fun isPolishPublicHoliday(date: LocalDate): Boolean {
             val m = date.monthValue
             val d = date.dayOfMonth
             if ((m == 1 && d == 1) || (m == 1 && d == 6) ||
@@ -143,7 +161,7 @@ data class PrzAcademicCalendarData(
 
 object PrzAcademicCalendarRepository {
     private const val CALENDAR_PAGE_URL = "https://w.prz.edu.pl/studenci_menu/kalendarz-rok-akademicki"
-    private const val CACHE_FILENAME = "prz_academic_calendar_v1.json"
+    private const val CACHE_FILENAME = "prz_academic_calendar_v2.json"
 
     fun getBuiltinFallback(today: LocalDate = LocalDate.now()): PrzAcademicCalendarData {
         val startYear = if (today.monthValue >= 9) today.year else today.year - 1
@@ -185,9 +203,47 @@ object PrzAcademicCalendarRepository {
             AcademicPeriod("Letnia sesja egzaminacyjna (poprawkowa)", "2027-07-07", "2027-07-13", false, "Sesja"),
             AcademicPeriod("Wakacje letnie", "2027-07-14", "2027-09-30", false, "Wakacje")
         ),
-        weekTypeByMonday = emptyMap(),
+        weekTypeByMonday = mapOf(
+            // Semestr zimowy 2026/2027 (harmonogram_2026_2027_sem_zimowy.pdf)
+            "2026-09-28" to "B",
+            "2026-10-05" to "A",
+            "2026-10-12" to "B",
+            "2026-10-19" to "A",
+            "2026-10-26" to "B",
+            "2026-11-02" to "A",
+            "2026-11-09" to "B",
+            "2026-11-16" to "A",
+            "2026-11-23" to "B",
+            "2026-11-30" to "A",
+            "2026-12-07" to "B",
+            "2026-12-14" to "A",
+            "2026-12-21" to "B",
+            "2027-01-04" to "B",
+            "2027-01-11" to "A",
+            "2027-01-18" to "B",
+            "2027-01-25" to "A",
+            "2027-02-01" to "B",
+            // Semestr letni 2026/2027 (harmonogram_2026_2027_sem_letni.pdf)
+            "2027-03-01" to "A",
+            "2027-03-08" to "B",
+            "2027-03-15" to "A",
+            "2027-03-22" to "B",
+            "2027-03-29" to "B",
+            "2027-04-05" to "A",
+            "2027-04-12" to "B",
+            "2027-04-19" to "A",
+            "2027-04-26" to "B",
+            "2027-05-03" to "A",
+            "2027-05-10" to "B",
+            "2027-05-17" to "A",
+            "2027-05-24" to "B",
+            "2027-05-31" to "A",
+            "2027-06-07" to "B",
+            "2027-06-14" to "A",
+            "2027-06-21" to "A"
+        ),
         pdfLinks = listOf(CalendarPdfLink("Kalendarz akademicki PRz", CALENDAR_PAGE_URL)),
-        sourceLabel = "Zarządzenie Rektora PRz (2026/2027)"
+        sourceLabel = "Zarządzenie Nr 32/2026 Rektora PRz (2026/2027)"
     )
 
     fun loadCached(context: Context): PrzAcademicCalendarData? {
@@ -201,16 +257,41 @@ object PrzAcademicCalendarRepository {
         val fetched = runCatching {
             val html = downloadBytes(CALENDAR_PAGE_URL).toString(StandardCharsets.UTF_8)
             val pdfLinks = parsePdfLinksFromHtml(html)
-            val weekMap = mutableMapOf<String, String>()
+            val weekMap = fallback.weekTypeByMonday.toMutableMap()
             val parsedPeriods = mutableListOf<AcademicPeriod>()
 
             parseWeekParityFromText(stripHtml(html), weekMap)
 
-            for (pdf in pdfLinks.take(4)) {
+            val yearUnder = fallback.academicYear.replace("/", "_")
+            val prioritizedPdfs = pdfLinks
+                .filter { pdf ->
+                    val u = pdf.url.lowercase()
+                    !u.contains("order_") && !u.contains("schedule_")
+                }
+                .sortedByDescending { pdf ->
+                    val u = pdf.url.lowercase()
+                    var score = 0
+                    if (yearUnder in u || fallback.academicYear in pdf.title) score += 10
+                    if ("harmonogram" in u) score += 5
+                    if ("zimowy" in u || "letni" in u) score += 2
+                    score
+                }
+                .take(6)
+
+            for (pdf in prioritizedPdfs) {
                 runCatching {
                     val bytes = downloadBytes(pdf.url)
                     val text = extractPdfText(bytes)
                     parseWeekParityFromText(text, weekMap)
+                    if ("harmonogram" in pdf.url.lowercase()) {
+                        val isWinter = "zimow" in pdf.url.lowercase() || "zimow" in pdf.title.lowercase()
+                        parseHarmonogramWeekMarkers(
+                            text = text,
+                            periods = parsedPeriods.ifEmpty { fallback.periods },
+                            isWinter = isWinter,
+                            out = weekMap
+                        )
+                    }
                     if (parsedPeriods.isEmpty()) {
                         parsedPeriods.addAll(parsePeriodsFromText(text))
                     }
@@ -288,6 +369,48 @@ object PrzAcademicCalendarRepository {
             val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             val weekType = wMatch.groupValues[1].uppercase()
             out[monday.format(DateTimeFormatter.ISO_LOCAL_DATE)] = weekType
+        }
+    }
+
+    internal fun parseHarmonogramWeekMarkers(
+        text: String,
+        periods: List<AcademicPeriod>,
+        isWinter: Boolean,
+        out: MutableMap<String, String>
+    ) {
+        val tokens = text.lines()
+            .map { it.trim() }
+            .filter { it == "A" || it == "B" }
+        if (tokens.size < 8) return
+
+        val semesterPeriods = periods.filter { p ->
+            p.isTeaching && if (isWinter) {
+                p.title.contains("zimow", ignoreCase = true) || p.startDate.substring(5, 7).toIntOrNull() in listOf(9, 10, 11, 12, 1, 2)
+            } else {
+                p.title.contains("letni", ignoreCase = true) || p.startDate.substring(5, 7).toIntOrNull() in listOf(2, 3, 4, 5, 6, 7)
+            }
+        }
+        if (semesterPeriods.isEmpty()) return
+
+        val start = LocalDate.parse(semesterPeriods.minOf { it.startDate })
+        val end = LocalDate.parse(semesterPeriods.maxOf { it.endDate })
+        val teachingMondays = mutableListOf<LocalDate>()
+        var monday = start.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val endMonday = end.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        while (!monday.isAfter(endMonday)) {
+            val hasTeachingDay = (0L..4L).any { offset ->
+                val d = monday.plusDays(offset)
+                val ymd = d.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                !PrzAcademicCalendarData.isPolishPublicHoliday(d) &&
+                    semesterPeriods.any { ymd >= it.startDate && ymd <= it.endDate }
+            }
+            if (hasTeachingDay) teachingMondays.add(monday)
+            monday = monday.plusWeeks(1)
+        }
+        if (teachingMondays.size == tokens.size) {
+            for (i in teachingMondays.indices) {
+                out[teachingMondays[i].format(DateTimeFormatter.ISO_LOCAL_DATE)] = tokens[i]
+            }
         }
     }
 
