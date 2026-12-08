@@ -35,7 +35,9 @@
   - **Kalendarz akademicki PRz**: kolorowy kalendarz miesięczny z oznaczonymi tygodniami **A / B**, przerwami świątecznymi, dniami ustawowo wolnymi i sesjami egzaminacyjnymi, zasilany oficjalnymi harmonogramami z `w.prz.edu.pl`.
   - **Programy studiów i sylabusy KRK**: Twoje kierunki z USOS z bezpośrednim przejściem do siatki przedmiotów i sylabusów KRK wydziałów PRz (m.in. `weii.prz.edu.pl`, `wbmil.prz.edu.pl`), z grupowaniem specjalności według toku studiów (stacjonarne/niestacjonarne, I/II stopień) i klikalnymi kartami przedmiotów.
   - **Prace dyplomowe**: wyszukiwanie i podgląd szczegółów pracy (typ, tytuły PL/EN, język, wydział) oraz klikalne wizytówki autorów i promotorów.
-  - **Budynki i mapa kampusu**, **Katalog przedmiotów** (wraz z opisami z sylabusów), **Katalog osób** (wzbogacony o dane z wizytówek PRz), **Płatności i czesne**, **Ankiety studenckie**, **Aktualności PRz**, **Poczta USOS**.
+  - **Budynki i mapa kampusu PRz**: interaktywna mapa (widok **Mapa Google / Satelita**) z pinezkami budynków PRz, filtrowaniem po kampusach, przyciskiem **Wyznacz trasę** oraz listą sal w każdym budynku.
+  - **Katalog osób i wizytówki PRz**: profile pracowników i studentów wzbogacone o dane z wizytówek PRz (numer pokoju, telefon, terminy konsultacji i opis).
+  - **Katalog przedmiotów** (wraz z opisami z sylabusów KRK), **Płatności i czesne**, **Ankiety studenckie**, **Aktualności PRz**, **Poczta USOS**.
 - **Dowolny układ aplikacji**:
   - W ustawieniach (**Ustawienia → Dostosuj układ i kolejność**) możesz dla każdego modułu wybrać, czy ma być **Zakładką**, **Kafelkiem** w „Więcej” czy **Ukryty**, oraz dowolnie zmieniać ich kolejność.
 - **Inteligentne powiadomienia i synchronizacja**:
