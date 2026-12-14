@@ -1,8 +1,5 @@
 package pl.edu.prz.usos.ui.screens
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -66,6 +63,8 @@ import org.json.JSONObject
 import pl.edu.prz.usos.data.local.PrzFaculty
 import pl.edu.prz.usos.data.remote.AuthPreferences
 import pl.edu.prz.usos.data.remote.KrkCycle
+import pl.edu.prz.usos.data.remote.KrkKartaDetails
+import pl.edu.prz.usos.data.remote.KrkKartaTable
 import pl.edu.prz.usos.data.remote.KrkPlanSubject
 import pl.edu.prz.usos.data.remote.KrkProgram
 import pl.edu.prz.usos.data.remote.KrkSpecialty
@@ -114,12 +113,24 @@ fun StudyProgramsScreen(
     var specialties by remember { mutableStateOf<List<KrkSpecialty>>(emptyList()) }
     var selectedSpecialty by remember { mutableStateOf<KrkSpecialty?>(null) }
     var planSubjects by remember { mutableStateOf<List<KrkPlanSubject>>(emptyList()) }
+    var selectedOptionsFor by remember { mutableStateOf<KrkPlanSubject?>(null) }
+    var optionSubjects by remember { mutableStateOf<List<KrkPlanSubject>>(emptyList()) }
+    var selectedKartaUrl by remember { mutableStateOf<String?>(null) }
+    var selectedKarta by remember { mutableStateOf<KrkKartaDetails?>(null) }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     fun handleBack() {
         when {
+            selectedKartaUrl != null -> {
+                selectedKartaUrl = null
+                selectedKarta = null
+            }
+            selectedOptionsFor != null -> {
+                selectedOptionsFor = null
+                optionSubjects = emptyList()
+            }
             selectedSpecialty != null -> {
                 selectedSpecialty = null
                 planSubjects = emptyList()
@@ -129,6 +140,53 @@ fun StudyProgramsScreen(
                 specialties = emptyList()
             }
             else -> onBack()
+        }
+    }
+
+    fun openKarta(url: String, forceRefresh: Boolean = false) {
+        selectedKartaUrl = url
+        selectedKarta = null
+        errorMsg = null
+        scope.launch {
+            isLoading = true
+            try {
+                selectedKarta = KrkSyllabusRepository.fetchKartaDetails(context, url, forceRefresh)
+                if (selectedKarta == null) errorMsg = "Nie udało się wczytać karty zajęć."
+            } catch (e: Exception) {
+                errorMsg = "Nie udało się wczytać karty zajęć: ${e.message}"
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun openOptions(subject: KrkPlanSubject, forceRefresh: Boolean = false) {
+        val url = subject.selectionUrl ?: return
+        selectedOptionsFor = subject
+        optionSubjects = emptyList()
+        errorMsg = null
+        scope.launch {
+            isLoading = true
+            try {
+                optionSubjects = KrkSyllabusRepository.fetchStudyPlanSubjects(
+                    context,
+                    KrkSpecialty(name = subject.name, href = url),
+                    forceRefresh
+                )
+                if (optionSubjects.isEmpty()) errorMsg = "Nie znaleziono opcji dla tego przedmiotu."
+            } catch (e: Exception) {
+                errorMsg = "Nie udało się wczytać opcji: ${e.message}"
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun openPlanSubject(subject: KrkPlanSubject) {
+        when {
+            subject.selectionUrl != null -> openOptions(subject)
+            subject.kartaUrl.isNotBlank() -> openKarta(subject.kartaUrl)
+            else -> errorMsg = "Brak dostępnej karty lub listy opcji dla tego przedmiotu."
         }
     }
 
@@ -377,6 +435,8 @@ fun StudyProgramsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {
+                            selectedKartaUrl != null -> selectedKarta?.title ?: "Karta zajęć"
+                            selectedOptionsFor != null -> selectedOptionsFor!!.name
                             selectedSpecialty != null -> selectedSpecialty!!.name
                             selectedProgram != null -> selectedProgram!!.name
                             else -> "Programy studiów i sylabusy"
@@ -399,6 +459,8 @@ fun StudyProgramsScreen(
                 IconButton(onClick = {
                     loadStudentPrograms(forceRefresh = true)
                     when {
+                        selectedKartaUrl != null -> openKarta(selectedKartaUrl!!, forceRefresh = true)
+                        selectedOptionsFor != null -> openOptions(selectedOptionsFor!!, forceRefresh = true)
                         selectedSpecialty != null -> openKrkSpecialty(selectedSpecialty!!, forceRefresh = true)
                         selectedProgram != null -> openKrkProgram(selectedProgram!!, forceRefresh = true)
                         else -> loadKrkCatalog(activeFaculty, selectedCycle, forceRefresh = true)
@@ -414,6 +476,8 @@ fun StudyProgramsScreen(
             onRefresh = {
                 loadStudentPrograms(forceRefresh = true)
                 when {
+                    selectedKartaUrl != null -> openKarta(selectedKartaUrl!!, forceRefresh = true)
+                    selectedOptionsFor != null -> openOptions(selectedOptionsFor!!, forceRefresh = true)
                     selectedSpecialty != null -> openKrkSpecialty(selectedSpecialty!!, forceRefresh = true)
                     selectedProgram != null -> openKrkProgram(selectedProgram!!, forceRefresh = true)
                     else -> loadKrkCatalog(activeFaculty, selectedCycle, forceRefresh = true)
@@ -422,6 +486,100 @@ fun StudyProgramsScreen(
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
             when {
+                selectedKartaUrl != null -> {
+                    val karta = selectedKarta
+                    if (karta == null) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isLoading) CircularProgressIndicator()
+                            else Text(
+                                errorMsg ?: "Nie udało się wczytać karty zajęć.",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item {
+                                KrkBasicInfoCard(karta.basicInfo)
+                            }
+                            karta.sections.forEachIndexed { sectionIndex, section ->
+                                item(key = "karta_section_$sectionIndex") {
+                                    Text(
+                                        section.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
+                                if (section.body.isNotBlank()) {
+                                    item(key = "karta_body_$sectionIndex") {
+                                        Card(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                        ) {
+                                            Text(
+                                                section.body,
+                                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                    }
+                                }
+                                section.tables.forEachIndexed { tableIndex, table ->
+                                    item(key = "karta_table_${sectionIndex}_$tableIndex") {
+                                        KrkResponsiveTable(table)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                selectedOptionsFor != null -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            Text(
+                                "Wszystkie dostępne opcje dla „${selectedOptionsFor!!.name}”",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        optionSubjects.groupBy { it.semester }.toSortedMap().forEach { (semester, subjects) ->
+                            item(key = "options_sem_$semester") {
+                                Text(
+                                    "Semestr $semester",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            items(subjects) { subject ->
+                                KrkPlanSubjectRow(subject, ::openPlanSubject)
+                            }
+                        }
+                        if (isLoading) {
+                            item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                        }
+                        if (errorMsg != null) {
+                            item {
+                                Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+
                 selectedSpecialty != null -> {
                     val grouped = remember(planSubjects) {
                         planSubjects.groupBy { it.semester }.toSortedMap()
@@ -442,53 +600,12 @@ fun StudyProgramsScreen(
                                 )
                             }
                             items(subjects) { subj ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = subj.kartaUrl.isNotBlank()) {
-                                            try {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(subj.kartaUrl))
-                                                )
-                                            } catch (_: ActivityNotFoundException) {
-                                                errorMsg = "Nie znaleziono aplikacji do otwarcia karty przedmiotu."
-                                            }
-                                        },
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(subj.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                            val hours = listOfNotNull(
-                                                subj.hoursW.takeIf { it > 0 }?.let { "W:$it" },
-                                                subj.hoursC.takeIf { it > 0 }?.let { "Ć:$it" },
-                                                subj.hoursL.takeIf { it > 0 }?.let { "L:$it" },
-                                                subj.hoursP.takeIf { it > 0 }?.let { "P:$it" }
-                                            ).joinToString(" ")
-                                            val meta = listOfNotNull(
-                                                hours.takeIf { it.isNotBlank() },
-                                                subj.ects.takeIf { it.isNotBlank() }?.let { "$it ECTS" },
-                                                if (subj.hasExam) "Egzamin" else null,
-                                                subj.unitShort.takeIf { it.isNotBlank() }
-                                            ).joinToString(" • ")
-                                            Text(meta, style = MaterialTheme.typography.labelSmall, color = PrzGold)
-                                        }
-                                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
+                                KrkPlanSubjectRow(subj, ::openPlanSubject)
                             }
-                            if (errorMsg != null) {
-                                item {
-                                    Text(
-                                        errorMsg!!,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                }
+                        }
+                        if (errorMsg != null) {
+                            item {
+                                Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -725,5 +842,113 @@ fun StudyProgramsScreen(
                 TextButton(onClick = { selectedMyProgram = null }) { Text("Zamknij") }
             }
         )
+    }
+}
+
+@Composable
+private fun KrkPlanSubjectRow(
+    subject: KrkPlanSubject,
+    onClick: (KrkPlanSubject) -> Unit
+) {
+    val isSelectable = subject.selectionUrl != null
+    val isClickable = isSelectable || subject.kartaUrl.isNotBlank()
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = isClickable) { onClick(subject) },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(subject.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                val hours = listOfNotNull(
+                    subject.hoursW.takeIf { it > 0 }?.let { "W:$it" },
+                    subject.hoursC.takeIf { it > 0 }?.let { "Ć:$it" },
+                    subject.hoursL.takeIf { it > 0 }?.let { "L:$it" },
+                    subject.hoursP.takeIf { it > 0 }?.let { "P:$it" }
+                ).joinToString(" ")
+                val meta = listOfNotNull(
+                    hours.takeIf { it.isNotBlank() },
+                    subject.ects.takeIf { it.isNotBlank() }?.let { "$it ECTS" },
+                    if (subject.hasExam) "Egzamin" else null,
+                    subject.unitShort.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(meta, style = MaterialTheme.typography.labelSmall, color = PrzGold)
+                }
+                if (isSelectable) {
+                    Text(
+                        "Dotknij, aby zobaczyć wszystkie opcje",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (isClickable) {
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun KrkBasicInfoCard(items: List<Pair<String, String>>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Podstawowe informacje",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            items.forEachIndexed { index, (label, value) ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(value, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (index < items.lastIndex) HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun KrkResponsiveTable(table: KrkKartaTable) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            table.caption?.let {
+                Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+            table.rows.forEachIndexed { rowIndex, row ->
+                if (rowIndex > 0) HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEachIndexed { cellIndex, cell ->
+                        val label = table.headers.getOrNull(cellIndex)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: if (row.size == 1) null else "Pozycja ${cellIndex + 1}"
+                        if (label != null) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(cell, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
     }
 }

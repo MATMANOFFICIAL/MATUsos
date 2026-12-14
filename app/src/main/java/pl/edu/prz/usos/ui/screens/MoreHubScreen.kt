@@ -1574,10 +1574,13 @@ private fun MoreTileDetailScreen(
                                     Text("$k: $v", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
-                            karta.sections.forEach { (secTitle, secBody) ->
+                            karta.sections.forEach { section ->
                                 Spacer(Modifier.height(4.dp))
-                                Text(secTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                Text(secBody, style = MaterialTheme.typography.bodySmall)
+                                Text(section.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                if (section.body.isNotBlank()) {
+                                    Text(section.body, style = MaterialTheme.typography.bodySmall)
+                                }
+                                section.tables.forEach { KrkResponsiveTable(it) }
                             }
                             TextButton(
                                 onClick = {

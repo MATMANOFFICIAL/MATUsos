@@ -35,6 +35,7 @@ data class KrkPlanSubject(
     val unitFull: String,
     val name: String,
     val kartaUrl: String,
+    val selectionUrl: String? = null,
     val hoursW: Int,
     val hoursC: Int,
     val hoursL: Int,
@@ -44,11 +45,23 @@ data class KrkPlanSubject(
     val hasExam: Boolean
 )
 
+data class KrkKartaTable(
+    val caption: String?,
+    val headers: List<String>,
+    val rows: List<List<String>>
+)
+
+data class KrkKartaSection(
+    val title: String,
+    val body: String,
+    val tables: List<KrkKartaTable>
+)
+
 data class KrkKartaDetails(
     val title: String,
     val kartaUrl: String,
     val basicInfo: List<Pair<String, String>>,
-    val sections: List<Pair<String, String>>
+    val sections: List<KrkKartaSection>
 )
 
 object KrkSyllabusRepository {
@@ -182,9 +195,12 @@ object KrkSyllabusRepository {
             val unitShort = cleanHtml(cells[1])
             val unitFull = Regex("""title=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(cells[1])?.groupValues?.getOrNull(1).orEmpty()
             val subjectName = cleanHtml(cells[2])
+            val linkHref = Regex("""href=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(cells[2])?.groupValues?.getOrNull(1).orEmpty()
             val kartaRaw = Regex("""href=["']([^"']*karta\.pl[^"']*)["']""", RegexOption.IGNORE_CASE)
                 .find(cells[2])?.groupValues?.getOrNull(1)?.replace("&amp;", "&").orEmpty()
             val kartaUrl = if (kartaRaw.isNotBlank()) normalizeUrl(kartaRaw).replace("http://", "https://") else ""
+            val selectionUrl = extractSelectionPageUrl(linkHref)
             if (subjectName.isBlank()) continue
             out.add(
                 KrkPlanSubject(
@@ -193,6 +209,7 @@ object KrkSyllabusRepository {
                     unitFull = unitFull,
                     name = subjectName,
                     kartaUrl = kartaUrl,
+                    selectionUrl = selectionUrl,
                     hoursW = cleanHtml(cells[3]).toIntOrNull() ?: 0,
                     hoursC = cleanHtml(cells[4]).toIntOrNull() ?: 0,
                     hoursL = cleanHtml(cells[5]).toIntOrNull() ?: 0,
@@ -217,38 +234,53 @@ object KrkSyllabusRepository {
             fetchCachedHtml(context, "krk_karta_${safeUrl.hashCode()}", safeUrl, forceRefresh)
         }.getOrNull() ?: return@withContext null
 
-        val title = Regex("""<h[12][^>]*>(.*?)</h[12]>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val title = Regex("""<h[1-3][^>]*>(.*?)</h[1-3]>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
             .findAll(html)
             .map { cleanHtml(it.groupValues[1]) }
             .firstOrNull { it.isNotBlank() && !it.equals("Karta zajęć", ignoreCase = true) }
             .orEmpty()
 
         val basicInfo = mutableListOf<Pair<String, String>>()
-        val sections = mutableListOf<Pair<String, String>>()
+        val basicInfoRegex = Regex(
+            """<span[^>]*class=["'][^"']*\binfoval\b[^"']*["'][^>]*>(.*?)</span>.*?<b[^>]*>(.*?)</b>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        for (m in basicInfoRegex.findAll(html)) {
+            val key = cleanHtml(m.groupValues[1]).trimEnd(':')
+            val value = cleanHtml(m.groupValues[2])
+            if (key.isNotBlank() && value.isNotBlank()) basicInfo.add(key to value)
+        }
 
-        val rowRegex = Regex("""<tr[^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        val pairRegex = Regex("""<t[hd][^>]*>(.*?)</t[hd]>\s*<t[hd][^>]*>(.*?)</t[hd]>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        for (r in rowRegex.findAll(html)) {
-            val row = r.groupValues[1]
-            val pm = pairRegex.find(row) ?: continue
-            val k = cleanHtml(pm.groupValues[1]).trimEnd(':')
-            val v = cleanHtml(pm.groupValues[2])
-            if (k.isNotBlank() && v.isNotBlank() && k.length < 80 && v.length < 220) {
-                if (basicInfo.none { it.first == k }) {
-                    basicInfo.add(k to v)
+        if (basicInfo.isEmpty()) {
+            val rowRegex = Regex("""<tr[^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            val pairRegex = Regex("""<t[hd][^>]*>(.*?)</t[hd]>\s*<t[hd][^>]*>(.*?)</t[hd]>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            for (r in rowRegex.findAll(html)) {
+                val pm = pairRegex.find(r.groupValues[1]) ?: continue
+                val key = cleanHtml(pm.groupValues[1]).trimEnd(':')
+                val value = cleanHtml(pm.groupValues[2])
+                if (key.isNotBlank() && value.isNotBlank() && key.length < 80 && value.length < 220) {
+                    basicInfo.add(key to value)
                 }
             }
         }
 
-        val h3Regex = Regex("""<h3[^>]*>(.*?)</h3>(.*?)(?=<h3|</body>|$)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        for (m in h3Regex.findAll(html)) {
-            val secTitle = cleanHtml(m.groupValues[1])
-            val secBody = htmlBlockToText(m.groupValues[2])
-            if (secTitle.isNotBlank() && secBody.isNotBlank() &&
-                !secTitle.contains("Nawigacja", ignoreCase = true) &&
-                !secTitle.contains("Podstawowe informacje", ignoreCase = true)
-            ) {
-                sections.add(secTitle to secBody)
+        val sections = mutableListOf<KrkKartaSection>()
+        val headingRegex = Regex("""<h4[^>]*>(.*?)</h4>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val headings = headingRegex.findAll(html).toList()
+        val tableRegex = Regex("""<table\b[^>]*>(.*?)</table>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        for ((index, heading) in headings.withIndex()) {
+            val sectionTitle = cleanHtml(heading.groupValues[1])
+            if (sectionTitle.isBlank() || sectionTitle.contains("Podstawowe informacje", ignoreCase = true)) continue
+            val bodyStart = heading.range.last + 1
+            val bodyEnd = headings.getOrNull(index + 1)?.range?.first ?: html.length
+            val sectionHtml = html.substring(bodyStart, bodyEnd)
+            val tables = tableRegex.findAll(sectionHtml).map { parseKartaTable(it.groupValues[1]) }.filter {
+                it.rows.isNotEmpty()
+            }.toList()
+            val textHtml = tableRegex.replace(sectionHtml, " ")
+            val body = htmlBlockToText(textHtml)
+            if (body.isNotBlank() || tables.isNotEmpty()) {
+                sections.add(KrkKartaSection(sectionTitle, body, tables))
             }
         }
 
@@ -259,6 +291,41 @@ object KrkSyllabusRepository {
             basicInfo = basicInfo,
             sections = sections
         )
+    }
+
+    private fun parseKartaTable(tableHtml: String): KrkKartaTable {
+        val caption = Regex("""<caption[^>]*>(.*?)</caption>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(tableHtml)?.groupValues?.getOrNull(1)?.let(::cleanHtml)?.takeIf { it.isNotBlank() }
+        val cellRegex = Regex(
+            """<(th|td)\b[^>]*>(.*?)</\1\s*>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        val thead = Regex("""<thead\b[^>]*>(.*?)</thead>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(tableHtml)?.groupValues?.getOrNull(1)
+        val headers = thead?.let { head ->
+            cellRegex.findAll(head).filter { it.groupValues[1].equals("th", ignoreCase = true) }
+                .map { cleanHtml(it.groupValues[2]) }.toList()
+        }.orEmpty()
+        val rows = Regex("""<tr\b[^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .findAll(tableHtml)
+            .filter { !it.groupValues[1].contains("<th", ignoreCase = true) }
+            .map { row ->
+                cellRegex.findAll(row.groupValues[1])
+                    .map { cleanHtml(it.groupValues[2]) }
+                    .filter { it.isNotBlank() }
+                    .toList()
+            }
+            .filter { it.isNotEmpty() }
+            .toList()
+        return KrkKartaTable(caption, headers, rows)
+    }
+
+    internal fun extractSelectionPageUrl(href: String): String? {
+        val rawUrl = Regex(
+            """plany_getLnk\(['"]([^'"]+)['"]\)""",
+            RegexOption.IGNORE_CASE
+        ).find(href)?.groupValues?.getOrNull(1) ?: return null
+        return normalizeUrl(rawUrl.replace("&amp;", "&").replace("\\&", "&"))
     }
 
     suspend fun findKartaForCourseName(
@@ -373,6 +440,7 @@ object KrkSyllabusRepository {
             .replace(Regex("""</p>""", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("""</tr>""", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("""</t[hd]>""", RegexOption.IGNORE_CASE), " | ")
+            .replace(Regex("""</(?:h[1-6]|caption)>""", RegexOption.IGNORE_CASE), "\n")
         return Html.fromHtml(formatted, Html.FROM_HTML_MODE_LEGACY)
             .toString()
             .replace('\u00A0', ' ')
