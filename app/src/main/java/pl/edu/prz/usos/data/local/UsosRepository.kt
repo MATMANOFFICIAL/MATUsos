@@ -212,7 +212,9 @@ class UsosRepository(private val context: Context) {
     }
 
     suspend fun importPeiSchedule(events: List<ScheduleEvent>) {
-        replaceExternalSchedule("pei_import", events)
+        replaceExternalSchedule("pei_import", events) {
+            db.replaceScheduleBySource("pei_import", it)
+        }
     }
 
     fun exportJsonBackup(): String {
