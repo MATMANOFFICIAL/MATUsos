@@ -13,6 +13,12 @@
 
 ---
 
+## Nowości w 1.6.0
+
+- **Plan zajęć**: synchronizacja obejmuje wcześniejsze dni semestru i nie usuwa z lokalnej kopii dni poza aktualizowanym zakresem.
+- **Programy studiów i sylabusy KRK**: dokładniejsze dopasowanie kart przedmiotów, responsywny podgląd treści i tabel w aplikacji oraz lista dostępnych opcji przedmiotów wybieralnych.
+- **Widżet**: motyw zgodny z ustawieniem aplikacji (systemowy, jasny, ciemny, AMOLED lub własny); nawigacja tylko o dzień, z większymi, kwadratowymi strzałkami.
+
 ## Najważniejsze funkcje (Telefon `:app`)
 
 - **Pełna kopia lokalna (SQLite + cache HTML/JSON)**: plan zajęć, oceny (w tym ECTS, średnia i rozkład ocen), sprawdziany z punktacją, grupy zajęciowe, kalendarz akademicki, siatki KRK/sylabusy oraz Plan Ogólny są zapisywane lokalnie — aplikacja działa natychmiast i bez dostępu do internetu, a nieudane odświeżenie offline nie usuwa zapisanych danych.
@@ -21,11 +27,11 @@
   - Podział na semestry i sortowanie od najnowszych do najstarszych, ukrywanie przedmiotów bez żadnych ocen/punktów oraz podgląd ocen dopiero po kliknięciu wybranego przedmiotu.
 - **Podświetlanie aktualnie trwających zajęć**: w planie zajęć oraz na widżecie trwające teraz zajęcia są wyróżnione ramką i kolorem akcentu na podstawie zegara systemu.
 - **Odświeżanie przeciągnięciem (Pull-to-refresh)**: przeciągnięcie w dół/górę na dowolnym ekranie pobierającym dane odświeża wyłącznie bieżący widok.
-- **Widżet planu zajęć (Dark / Light Mode)**:
+- **Widżet planu zajęć (motyw aplikacji)**:
   - Korzysta wyłącznie z lokalnej bazy danych (działa offline), a kliknięcie widżetu otwiera bezpośrednio zakładkę **Plan** w aplikacji.
-  - Przewijanie o **dowolną liczbę dni w przód i w tył** (`‹` / `›` o 1 dzień, `«` / `»` o 7 dni, kliknięcie daty wraca na *Dziś*).
+  - Większe, kwadratowe strzałki (`‹` / `›`) przesuwają plan o jeden dzień; kliknięcie daty wraca na *Dziś*.
   - Przycisk `↻` odświeżający plan z sieci prosto z widżetu.
-  - Domyślny rozmiar **3×3** z możliwością powiększenia do **5×5**, automatycznie podążający za motywem jasnym i ciemnym systemu.
+  - Domyślny rozmiar **3×3** z możliwością powiększenia do **5×5**; kolorystyka podąża za trybem systemowym lub wybranym w aplikacji: jasnym, ciemnym, AMOLED albo własnym.
 - **Plan Ogólny PRz**:
   - Pełne wsparcie parsera FET HTML dla **WEiI** (*Grupy*, *Prowadzący*, *Sale* na `pei.prz.edu.pl`) oraz **WMiFS** (z lokalnym cache HTML i podziałem na tygodnie **A / B**).
   - Jedno kliknięcie **„Importuj semestr”** uzupełnia lokalny plan zajęć na bieżący semestr z uwzględnieniem aktualnego tygodnia (A lub B).
