@@ -26,6 +26,36 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+data class ScheduleFetchResult(
+    val events: List<ScheduleEvent>,
+    val startDate: LocalDate,
+    val endDateExclusive: LocalDate
+) {
+    companion object {
+        fun windowFor(
+            today: LocalDate,
+            daysBack: Int = 7,
+            daysForward: Int = 49,
+            includeSemesterHistory: Boolean = false
+        ): Pair<LocalDate, LocalDate> {
+            require(daysBack >= 0) { "daysBack cannot be negative" }
+            require(daysForward > 0) { "daysForward must be positive" }
+
+            val requestedStart = today.minusDays(daysBack.toLong())
+            val startDate = if (includeSemesterHistory) {
+                val semesterStart = PrzAcademicCalendarRepository
+                    .getBuiltinFallback(today)
+                    .semesterBoundsFor(today)
+                    .first
+                minOf(requestedStart, semesterStart)
+            } else {
+                requestedStart
+            }
+            return startDate to today.plusDays(daysForward.toLong())
+        }
+    }
+}
+
 class UsosApiClient(private val auth: AuthPreferences) {
 
     data class UserProfile(
@@ -667,10 +697,20 @@ class UsosApiClient(private val auth: AuthPreferences) {
         )
     }
 
-    suspend fun fetchSchedule(daysBack: Int = 7, daysForward: Int = 49): List<ScheduleEvent> = withContext(Dispatchers.IO) {
+    suspend fun fetchSchedule(
+        daysBack: Int = 7,
+        daysForward: Int = 49,
+        includeSemesterHistory: Boolean = false
+    ): ScheduleFetchResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val start = LocalDate.now().minusDays(daysBack.toLong())
-        val totalDays = daysBack + daysForward
+        val today = LocalDate.now()
+        val (start, endExclusive) = ScheduleFetchResult.windowFor(
+            today,
+            daysBack,
+            daysForward,
+            includeSemesterHistory
+        )
+        val totalDays = java.time.temporal.ChronoUnit.DAYS.between(start, endExclusive).toInt()
         val rawEvents = mutableListOf<Pair<ScheduleEvent, List<String>>>()
         val allLecturerIds = linkedSetOf<String>()
         val fmt = DateTimeFormatter.ISO_LOCAL_DATE
@@ -742,10 +782,11 @@ class UsosApiClient(private val auth: AuthPreferences) {
             runCatching { fetchUserNamesMap(allLecturerIds.toList()) }.getOrDefault(emptyMap())
         } else emptyMap()
 
-        rawEvents.map { (event, lecIds) ->
+        val events = rawEvents.map { (event, lecIds) ->
             val resolvedLecturers = lecIds.mapNotNull { lecturerNames[it] }.distinct().joinToString(", ")
             if (resolvedLecturers.isNotBlank()) event.copy(lecturer = resolvedLecturers) else event
         }.distinctBy { listOf(it.dateYmd, it.startTime, it.endTime, it.courseName, it.classType) }
+        ScheduleFetchResult(events, start, endExclusive)
     }
 
     suspend fun fetchGrades(): List<GradeItem> = withContext(Dispatchers.IO) {

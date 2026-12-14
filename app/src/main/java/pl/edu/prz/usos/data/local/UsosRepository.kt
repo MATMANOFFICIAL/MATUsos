@@ -16,6 +16,7 @@ import pl.edu.prz.usos.data.model.PersonProfile
 import pl.edu.prz.usos.data.model.ScheduleEvent
 import pl.edu.prz.usos.data.model.SyncInfo
 import pl.edu.prz.usos.data.model.TestItem
+import pl.edu.prz.usos.data.remote.ScheduleFetchResult
 import pl.edu.prz.usos.wear.WearSyncBridge
 import pl.edu.prz.usos.widget.ScheduleWidgetProvider
 import java.time.DayOfWeek
@@ -64,7 +65,11 @@ class UsosRepository(private val context: Context) {
 
     private val externalScheduleSources = listOf("demo", "pei_import", "ical", "usos_api")
 
-    private suspend fun replaceExternalSchedule(source: String, events: List<ScheduleEvent>) = withContext(Dispatchers.IO) {
+    private suspend fun replaceExternalSchedule(
+        source: String,
+        events: List<ScheduleEvent>,
+        replaceEvents: (List<ScheduleEvent>) -> Unit
+    ) = withContext(Dispatchers.IO) {
         val deduplicated = events.distinctBy {
             listOf(it.dateYmd, it.startTime, it.endTime, it.courseName, it.classType)
         }
@@ -73,7 +78,7 @@ class UsosRepository(private val context: Context) {
                 db.replaceScheduleBySource(otherSource, emptyList())
             }
         }
-        db.replaceScheduleBySource(source, deduplicated)
+        replaceEvents(deduplicated)
         db.setMeta("last_schedule_sync", System.currentTimeMillis().toString())
         reloadFromLocalDb()
         ScheduleWidgetProvider.refreshAllWidgets(context)
@@ -81,7 +86,18 @@ class UsosRepository(private val context: Context) {
     }
 
     suspend fun saveSchedule(source: String, events: List<ScheduleEvent>) {
-        replaceExternalSchedule(source, events)
+        replaceExternalSchedule(source, events) { db.replaceScheduleBySource(source, it) }
+    }
+
+    suspend fun saveSchedule(source: String, result: ScheduleFetchResult) {
+        replaceExternalSchedule(source, result.events) { events ->
+            db.replaceScheduleBySourceInRange(
+                source,
+                result.startDate.toString(),
+                result.endDateExclusive.toString(),
+                events
+            )
+        }
     }
 
     suspend fun upsertScheduleEvent(event: ScheduleEvent) = withContext(Dispatchers.IO) {

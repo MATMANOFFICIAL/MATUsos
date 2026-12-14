@@ -517,7 +517,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
                 apiClient.finishOAuthFlow(token, verifier)
                 _isUsosLoggedIn.value = true
                 _statusMessage.value = "Połączono z USOS PRz! Pobieram dane do kopii lokalnej..."
-                syncAllFromUsosInternal()
+                syncAllFromUsosInternal(includeSemesterHistory = true)
             } catch (e: Exception) {
                 _statusMessage.value = "Błąd autoryzacji OAuth: ${e.message}"
             } finally {
@@ -531,7 +531,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isSyncing.value = true
             try {
-                syncAllFromUsosInternal()
+                syncAllFromUsosInternal(includeSemesterHistory = true)
             } catch (e: Exception) {
                 _statusMessage.value = "Synchronizacja nie powiodła się (używam kopii lokalnej): ${e.message}"
             } finally {
@@ -567,9 +567,13 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         }
         runSingleModuleRefresh("plan zajęć", requireUsos = false) {
             if (hasUsos) {
-                val sched = apiClient.fetchSchedule(daysBack = 7, daysForward = 49)
+                val sched = apiClient.fetchSchedule(
+                    daysBack = 7,
+                    daysForward = 49,
+                    includeSemesterHistory = true
+                )
                 repository.saveSchedule("usos_api", sched)
-                "Odświeżono plan zajęć (${sched.size} zajęć)."
+                "Odświeżono plan zajęć (${sched.events.size} zajęć)."
             } else {
                 val events = IcalParser.fetchAndParse(authPrefs.icalUrl)
                 repository.saveSchedule("ical", events)
@@ -665,7 +669,7 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         UsosSyncWorker.schedulePeriodic(getApplication())
     }
 
-    private suspend fun syncAllFromUsosInternal() {
+    private suspend fun syncAllFromUsosInternal(includeSemesterHistory: Boolean = false) {
         val syncCfg = settingsPrefs.syncSettings.value
         val errors = mutableListOf<String>()
 
@@ -681,10 +685,16 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
         var groupsCount = 0
 
         if (syncCfg.syncSchedule) {
-            runCatching { apiClient.fetchSchedule(daysBack = 7, daysForward = 49) }
+            runCatching {
+                apiClient.fetchSchedule(
+                    daysBack = 7,
+                    daysForward = 49,
+                    includeSemesterHistory = includeSemesterHistory
+                )
+            }
                 .onSuccess { sched ->
                     repository.saveSchedule("usos_api", sched)
-                    schedCount = sched.size
+                    schedCount = sched.events.size
                 }
                 .onFailure { e -> errors.add("plan: ${e.message}") }
         }

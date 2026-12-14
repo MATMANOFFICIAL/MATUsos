@@ -78,7 +78,7 @@ class UsosSyncWorker(
                     repo.saveSchedule("usos_api", sched)
 
                     if (notif.notifyScheduleChange && oldSchedule14.isNotEmpty()) {
-                        val newSchedule14 = sched.filter { it.dateYmd in todayStr..end14Str }
+                        val newSchedule14 = sched.events.filter { it.dateYmd in todayStr..end14Str }
                             .map { scheduleSignature(it) }
                             .toSet()
                         if (newSchedule14 != oldSchedule14) {

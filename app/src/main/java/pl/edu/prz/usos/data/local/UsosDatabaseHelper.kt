@@ -266,6 +266,34 @@ class UsosDatabaseHelper(context: Context) :
         }
     }
 
+    fun replaceScheduleBySourceInRange(
+        source: String,
+        startDate: String,
+        endDateExclusive: String,
+        events: List<ScheduleEvent>
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(
+                TABLE_SCHEDULE,
+                "source = ? AND date_ymd >= ? AND date_ymd < ?",
+                arrayOf(source, startDate, endDateExclusive)
+            )
+            for (event in events) {
+                db.insertWithOnConflict(
+                    TABLE_SCHEDULE,
+                    null,
+                    event.toContentValues(),
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun upsertScheduleEvent(event: ScheduleEvent) {
         writableDatabase.insertWithOnConflict(
             TABLE_SCHEDULE,
