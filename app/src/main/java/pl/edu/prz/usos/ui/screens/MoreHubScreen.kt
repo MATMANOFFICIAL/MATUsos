@@ -307,6 +307,7 @@ private fun MoreTileDetailScreen(
     var courseItems by remember { mutableStateOf<List<CourseSearchItem>>(emptyList()) }
     var isIndexingCourses by remember { mutableStateOf(false) }
     var selectedCourse by remember { mutableStateOf<CourseDetails?>(null) }
+    var openedFromStudyPlan by remember { mutableStateOf(false) }
     var newsItems by remember { mutableStateOf<List<NewsArticleItem>>(emptyList()) }
     var selectedNews by remember { mutableStateOf<NewsArticleItem?>(null) }
     var selectedThesis by remember { mutableStateOf<ThesisDetailsItem?>(null) }
@@ -763,19 +764,13 @@ private fun MoreTileDetailScreen(
     LaunchedEffect(tile, initialCoursePair) {
         val pair = initialCoursePair
         if (tile == AppModule.COURSES && pair != null) {
+            openedFromStudyPlan = true
             val (cName, kUrl) = pair
             searchQuery = cName
             loadTile(cName)
-            val matchedCourseId = runCatching {
-                val raw = apiClient.fetchModuleJson(
-                    "services/courses/search",
-                    mapOf("lang" to "pl", "name" to cName)
-                )
-                parseCourseSearchItems(raw).firstOrNull()?.courseId.orEmpty()
-            }.getOrDefault("")
-            loadCourseDetails(matchedCourseId, cName, explicitKartaUrl = kUrl)
+            loadCourseDetails("", cName, explicitKartaUrl = kUrl)
             onConsumeInitialCourse()
-        } else if (!needsSearch || tile == AppModule.COURSES) {
+        } else if (!openedFromStudyPlan && (!needsSearch || tile == AppModule.COURSES)) {
             loadTile()
         }
     }
