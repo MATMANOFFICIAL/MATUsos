@@ -10,7 +10,10 @@ import pl.edu.prz.usos.data.remote.IcalParser
 import pl.edu.prz.usos.data.remote.OAuth1Signer
 import pl.edu.prz.usos.data.remote.PeiGeneralTimetableParser
 import pl.edu.prz.usos.data.remote.PrzAcademicCalendarRepository
+import pl.edu.prz.usos.ui.theme.CustomBaseBg
+import pl.edu.prz.usos.ui.theme.ThemeMode
 import pl.edu.prz.usos.widget.ScheduleWidgetProvider
+import pl.edu.prz.usos.widget.ScheduleWidgetTheme
 import java.net.URL
 
 class UsosUnitTests {
@@ -69,6 +72,40 @@ class UsosUnitTests {
         assertEquals("Wczoraj (-1 dzień)", ScheduleWidgetProvider.formatOffsetLabel(-1))
         assertEquals("Przedwczoraj (-2 dni)", ScheduleWidgetProvider.formatOffsetLabel(-2))
         assertEquals("14 dni temu", ScheduleWidgetProvider.formatOffsetLabel(-14))
+    }
+
+    @Test
+    fun widgetPalette_followsSystemAndFixedThemeModes() {
+        val systemLight = ScheduleWidgetTheme.paletteFor(
+            ThemeMode.SYSTEM, false, CustomBaseBg.DARK, 0, 0, 0
+        )
+        val systemDark = ScheduleWidgetTheme.paletteFor(
+            ThemeMode.SYSTEM, true, CustomBaseBg.LIGHT, 0, 0, 0
+        )
+        val forcedLight = ScheduleWidgetTheme.paletteFor(
+            ThemeMode.LIGHT, true, CustomBaseBg.DARK, 0, 0, 0
+        )
+
+        assertEquals(0xFFF4F6FA.toInt(), systemLight.background)
+        assertEquals(0xFF081124.toInt(), systemDark.background)
+        assertEquals(systemLight.background, forcedLight.background)
+    }
+
+    @Test
+    fun widgetPalette_usesCustomThemeColors() {
+        val palette = ScheduleWidgetTheme.paletteFor(
+            ThemeMode.CUSTOM,
+            systemDark = false,
+            customBg = CustomBaseBg.CREAM,
+            customHeader = 0xFF123456.toInt(),
+            customPrimary = 0xFFABCDEF.toInt(),
+            customSecondary = 0xFF654321.toInt()
+        )
+
+        assertEquals(CustomBaseBg.CREAM.bgLong.toInt(), palette.background)
+        assertEquals(0xFF123456.toInt(), palette.header)
+        assertEquals(0xFFABCDEF.toInt(), palette.timeText)
+        assertEquals(0xFF654321.toInt(), palette.headerSubtext)
     }
 
     @Test

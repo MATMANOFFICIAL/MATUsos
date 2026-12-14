@@ -317,30 +317,35 @@ class MainActivity : ComponentActivity() {
                                 onThemeModeChange = { newMode ->
                                     themeMode = newMode
                                     themePrefs.edit().putString("mode", newMode.name).apply()
+                                    ScheduleWidgetProvider.refreshAllWidgets(this@MainActivity)
                                     WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customBaseBg = customBaseBg,
                                 onCustomBaseBgChange = { newBg ->
                                     customBaseBg = newBg
                                     themePrefs.edit().putString("custom_bg", newBg.name).apply()
+                                    ScheduleWidgetProvider.refreshAllWidgets(this@MainActivity)
                                     WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customHeaderLong = customHeaderLong,
                                 onCustomHeaderChange = { newColor ->
                                     customHeaderLong = newColor
                                     themePrefs.edit().putLong("custom_header", newColor).apply()
+                                    ScheduleWidgetProvider.refreshAllWidgets(this@MainActivity)
                                     WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customPrimaryLong = customPrimaryLong,
                                 onCustomPrimaryChange = { newColor ->
                                     customPrimaryLong = newColor
                                     themePrefs.edit().putLong("custom_primary", newColor).apply()
+                                    ScheduleWidgetProvider.refreshAllWidgets(this@MainActivity)
                                     WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 customSecondaryLong = customSecondaryLong,
                                 onCustomSecondaryChange = { newColor ->
                                     customSecondaryLong = newColor
                                     themePrefs.edit().putLong("custom_secondary", newColor).apply()
+                                    ScheduleWidgetProvider.refreshAllWidgets(this@MainActivity)
                                     WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 onResetCustomColors = {
@@ -354,6 +359,7 @@ class MainActivity : ComponentActivity() {
                                         .putLong("custom_primary", 0xFFD4A843)
                                         .putLong("custom_secondary", 0xFF26A69A)
                                         .apply()
+                                    ScheduleWidgetProvider.refreshAllWidgets(this@MainActivity)
                                     WearSyncBridge.pushAllToWatch(this@MainActivity)
                                 },
                                 selectedFaculty = selectedFaculty,
@@ -458,6 +464,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.autoSyncOnResume()
+        val mode = getSharedPreferences("matusos_theme", Context.MODE_PRIVATE)
+            .getString("mode", ThemeMode.SYSTEM.name)
+        if (mode == ThemeMode.SYSTEM.name) {
+            ScheduleWidgetProvider.refreshAllWidgets(this)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

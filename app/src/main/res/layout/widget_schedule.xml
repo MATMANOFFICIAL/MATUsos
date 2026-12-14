@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:orientation="vertical">
 
-    <!-- Header with multi-day navigation -->
     <LinearLayout
+        android:id="@+id/widget_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/widget_header_bg"
@@ -16,17 +17,6 @@
         android:paddingTop="6dp"
         android:paddingEnd="6dp"
         android:paddingBottom="6dp">
-
-        <TextView
-            android:id="@+id/btn_prev_week"
-            android:layout_width="22dp"
-            android:layout_height="30dp"
-            android:background="@drawable/widget_btn_bg"
-            android:gravity="center"
-            android:text="«"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btn_prev_day"
@@ -82,17 +72,6 @@
             android:text="›"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btn_next_week"
-            android:layout_width="22dp"
-            android:layout_height="30dp"
-            android:background="@drawable/widget_btn_bg"
-            android:gravity="center"
-            android:text="»"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView

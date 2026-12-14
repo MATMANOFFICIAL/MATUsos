@@ -56,8 +56,6 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         val delta: Int? = when (action) {
             ACTION_PREV_DAY -> -1
             ACTION_NEXT_DAY -> 1
-            ACTION_PREV_WEEK -> -7
-            ACTION_NEXT_WEEK -> 7
             ACTION_TODAY -> null
             ACTION_REFRESH -> {
                 val pendingResult = goAsync()
@@ -86,8 +84,6 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_PREV_DAY = "pl.edu.prz.usos.widget.ACTION_PREV_DAY"
         const val ACTION_NEXT_DAY = "pl.edu.prz.usos.widget.ACTION_NEXT_DAY"
-        const val ACTION_PREV_WEEK = "pl.edu.prz.usos.widget.ACTION_PREV_WEEK"
-        const val ACTION_NEXT_WEEK = "pl.edu.prz.usos.widget.ACTION_NEXT_WEEK"
         const val ACTION_TODAY = "pl.edu.prz.usos.widget.ACTION_TODAY"
         const val ACTION_REFRESH = "pl.edu.prz.usos.widget.ACTION_REFRESH"
 
@@ -128,8 +124,21 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val offsetLabel = formatOffsetLabel(offset)
 
             val views = RemoteViews(context.packageName, R.layout.widget_schedule)
+            val palette = ScheduleWidgetTheme.resolve(context)
+            views.setInt(R.id.widget_root, "setBackgroundColor", palette.background)
+            views.setInt(R.id.widget_header, "setBackgroundColor", palette.header)
             views.setTextViewText(R.id.tv_widget_date, dateLabel)
             views.setTextViewText(R.id.tv_widget_offset, offsetLabel)
+            views.setTextColor(R.id.tv_widget_date, palette.headerText)
+            views.setTextColor(R.id.tv_widget_offset, palette.headerSubtext)
+            views.setTextColor(R.id.tv_widget_footer, palette.footerText)
+            views.setTextColor(R.id.tv_empty, palette.secondaryText)
+            views.setInt(R.id.btn_prev_day, "setBackgroundColor", palette.buttonBackground)
+            views.setInt(R.id.btn_next_day, "setBackgroundColor", palette.buttonBackground)
+            views.setInt(R.id.btn_refresh, "setBackgroundColor", palette.buttonBackground)
+            views.setTextColor(R.id.btn_prev_day, palette.buttonText)
+            views.setTextColor(R.id.btn_next_day, palette.buttonText)
+            views.setTextColor(R.id.btn_refresh, palette.buttonText)
 
             // Footer from local DB metadata
             val db = UsosDatabaseHelper(context)
@@ -143,11 +152,9 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.tv_widget_footer, footer)
 
             // Navigation PendingIntents (supports unlimited days forward/backward!)
-            views.setOnClickPendingIntent(R.id.btn_prev_week, buildActionIntent(context, appWidgetId, ACTION_PREV_WEEK, 1))
             views.setOnClickPendingIntent(R.id.btn_prev_day, buildActionIntent(context, appWidgetId, ACTION_PREV_DAY, 2))
             views.setOnClickPendingIntent(R.id.btn_today, buildActionIntent(context, appWidgetId, ACTION_TODAY, 3))
             views.setOnClickPendingIntent(R.id.btn_next_day, buildActionIntent(context, appWidgetId, ACTION_NEXT_DAY, 4))
-            views.setOnClickPendingIntent(R.id.btn_next_week, buildActionIntent(context, appWidgetId, ACTION_NEXT_WEEK, 5))
             views.setOnClickPendingIntent(R.id.btn_refresh, buildActionIntent(context, appWidgetId, ACTION_REFRESH, 6))
 
             // RemoteViewsService for the scrollable schedule list

@@ -55,8 +55,6 @@
             <intent-filter>
                 <action android:name="pl.edu.prz.usos.widget.ACTION_PREV_DAY" />
                 <action android:name="pl.edu.prz.usos.widget.ACTION_NEXT_DAY" />
-                <action android:name="pl.edu.prz.usos.widget.ACTION_PREV_WEEK" />
-                <action android:name="pl.edu.prz.usos.widget.ACTION_NEXT_WEEK" />
                 <action android:name="pl.edu.prz.usos.widget.ACTION_TODAY" />
                 <action android:name="pl.edu.prz.usos.widget.ACTION_REFRESH" />
             </intent-filter>

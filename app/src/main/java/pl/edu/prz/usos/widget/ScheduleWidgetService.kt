@@ -56,14 +56,19 @@ private class ScheduleRemoteViewsFactory(
 
         val event = items[position]
         val isOngoing = event.isOngoingNow()
+        val palette = ScheduleWidgetTheme.resolve(context)
         views.setInt(
             R.id.widget_item_root,
-            "setBackgroundResource",
-            if (isOngoing) R.drawable.widget_item_ongoing_bg else R.drawable.widget_item_bg
+            "setBackgroundColor",
+            if (isOngoing) palette.ongoingBackground else palette.itemBackground
         )
         views.setTextViewText(R.id.tv_item_start, event.startTime)
         views.setTextViewText(R.id.tv_item_end, event.endTime)
         views.setTextViewText(R.id.tv_item_name, event.courseName)
+        views.setTextColor(R.id.tv_item_start, palette.timeText)
+        views.setTextColor(R.id.tv_item_end, palette.secondaryText)
+        views.setTextColor(R.id.tv_item_name, palette.primaryText)
+        views.setTextColor(R.id.tv_item_details, palette.secondaryText)
 
         val roomLabel = event.room.takeIf { it.isNotBlank() }?.let { "Sala $it" }
         val location = listOfNotNull(roomLabel, event.building.takeIf { it.isNotBlank() }).joinToString(" • ")
