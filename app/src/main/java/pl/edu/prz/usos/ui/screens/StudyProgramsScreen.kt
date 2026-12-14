@@ -1,5 +1,8 @@
 package pl.edu.prz.usos.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -93,7 +96,6 @@ private data class StudentStudyProgram(
 fun StudyProgramsScreen(
     authPrefs: AuthPreferences,
     initialFaculty: PrzFaculty,
-    onOpenCourseFromPlan: (courseName: String, kartaUrl: String) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -443,7 +445,15 @@ fun StudyProgramsScreen(
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { onOpenCourseFromPlan(subj.name, subj.kartaUrl) },
+                                        .clickable(enabled = subj.kartaUrl.isNotBlank()) {
+                                            try {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(subj.kartaUrl))
+                                                )
+                                            } catch (_: ActivityNotFoundException) {
+                                                errorMsg = "Nie znaleziono aplikacji do otwarcia karty przedmiotu."
+                                            }
+                                        },
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
@@ -469,6 +479,15 @@ fun StudyProgramsScreen(
                                         }
                                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
+                                }
+                            }
+                            if (errorMsg != null) {
+                                item {
+                                    Text(
+                                        errorMsg!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
                         }

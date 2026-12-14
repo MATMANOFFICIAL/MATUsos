@@ -132,7 +132,6 @@ fun MoreHubScreen(
     var showBuildingsMapScreen by remember { mutableStateOf(false) }
     var showStudyProgramsScreen by remember { mutableStateOf(false) }
     var initialBuildingForRooms by remember { mutableStateOf<BuildingSummary?>(null) }
-    var pendingCourseOpen by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     if (showBuildingsScreen) {
         BuildingsAndRoomsScreen(
@@ -163,11 +162,6 @@ fun MoreHubScreen(
         StudyProgramsScreen(
             authPrefs = authPrefs,
             initialFaculty = selectedFaculty,
-            onOpenCourseFromPlan = { courseName, kartaUrl ->
-                pendingCourseOpen = courseName to kartaUrl
-                showStudyProgramsScreen = false
-                activeApiTile = AppModule.COURSES
-            },
             onBack = { showStudyProgramsScreen = false }
         )
         return
@@ -180,11 +174,8 @@ fun MoreHubScreen(
             selectedFaculty = selectedFaculty,
             repository = repository,
             onSelectPerson = onSelectPerson,
-            initialCoursePair = if (tile == AppModule.COURSES) pendingCourseOpen else null,
-            onConsumeInitialCourse = { pendingCourseOpen = null },
             onBack = {
                 activeApiTile = null
-                pendingCourseOpen = null
             }
         )
         return
@@ -293,8 +284,6 @@ private fun MoreTileDetailScreen(
     selectedFaculty: PrzFaculty,
     repository: UsosRepository? = null,
     onSelectPerson: (GroupPerson) -> Unit = {},
-    initialCoursePair: Pair<String, String>? = null,
-    onConsumeInitialCourse: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -307,7 +296,6 @@ private fun MoreTileDetailScreen(
     var courseItems by remember { mutableStateOf<List<CourseSearchItem>>(emptyList()) }
     var isIndexingCourses by remember { mutableStateOf(false) }
     var selectedCourse by remember { mutableStateOf<CourseDetails?>(null) }
-    var openedFromStudyPlan by remember { mutableStateOf(false) }
     var newsItems by remember { mutableStateOf<List<NewsArticleItem>>(emptyList()) }
     var selectedNews by remember { mutableStateOf<NewsArticleItem?>(null) }
     var selectedThesis by remember { mutableStateOf<ThesisDetailsItem?>(null) }
@@ -761,16 +749,8 @@ private fun MoreTileDetailScreen(
         }
     }
 
-    LaunchedEffect(tile, initialCoursePair) {
-        val pair = initialCoursePair
-        if (tile == AppModule.COURSES && pair != null) {
-            openedFromStudyPlan = true
-            val (cName, kUrl) = pair
-            searchQuery = cName
-            loadTile(cName)
-            loadCourseDetails("", cName, explicitKartaUrl = kUrl)
-            onConsumeInitialCourse()
-        } else if (!openedFromStudyPlan && (!needsSearch || tile == AppModule.COURSES)) {
+    LaunchedEffect(tile) {
+        if (!needsSearch || tile == AppModule.COURSES) {
             loadTile()
         }
     }
