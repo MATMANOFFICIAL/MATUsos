@@ -121,7 +121,9 @@ fun AccountScreen(
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
     onRetryInstallUpdate: () -> Unit,
     startScreenMode: String = AppSettingsPreferences.START_FIRST_TAB,
-    onStartScreenModeChange: (String) -> Unit = {}
+    onStartScreenModeChange: (String) -> Unit = {},
+    showUnreadBadges: Boolean = true,
+    onShowUnreadBadgesChange: (Boolean) -> Unit = {}
 ) {
     var baseUrl by remember { mutableStateOf(authPrefs.baseUrl) }
     var consumerKey by remember { mutableStateOf(authPrefs.consumerKey) }
@@ -502,6 +504,26 @@ fun AccountScreen(
                     SettingSwitchRow("Nowe sprawdziany i punkty", notificationSettings.notifyTests) { v ->
                         onUpdateNotification { copy(notifyTests = v) }
                     }
+                    if (notificationSettings.notifyTests) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Tylko z wpisaną oceną lub punktami",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Switch(
+                                checked = notificationSettings.notifyTestsOnlyGraded,
+                                onCheckedChange = { v -> onUpdateNotification { copy(notifyTestsOnlyGraded = v) } }
+                            )
+                        }
+                    }
                     SettingSwitchRow("Zmiany w planie (najbliższe 2 tyg.)", notificationSettings.notifyScheduleChange) { v ->
                         onUpdateNotification { copy(notifyScheduleChange = v) }
                     }
@@ -511,6 +533,17 @@ fun AccountScreen(
                     SettingSwitchRow("USOS znów działa (raz na powrót)", notificationSettings.notifyUsosUp) { v ->
                         onUpdateNotification { copy(notifyUsosUp = v) }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(4.dp))
+                    SettingSwitchRow("Kropki przy nowych ocenach i sprawdzianach", showUnreadBadges) { v ->
+                        onShowUnreadBadgesChange(v)
+                    }
+                    Text(
+                        text = "Wyłączenie ukrywa kropki nowości oraz przyciski „Oznacz jako przeczytane”.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(onClick = onCheckNotificationsNow, modifier = Modifier.fillMaxWidth()) {
                         Text("Sprawdź teraz status USOS i zmiany")

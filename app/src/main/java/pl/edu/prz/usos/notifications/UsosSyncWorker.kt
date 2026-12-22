@@ -69,7 +69,9 @@ class UsosSyncWorker(
             .toSet()
 
         val oldGrades = repo.getLocalGradesSnapshot().associateBy({ it.id }, { it.valueSymbol })
-        val oldTests = repo.getLocalTestsSnapshot().associateBy({ it.id }, { "${it.points}|${it.grade}|${it.dateYmd}" })
+        val oldTestsSnapshot = repo.getLocalTestsSnapshot()
+        val oldTests = oldTestsSnapshot.associateBy({ it.id }, { "${it.points}|${it.grade}|${it.dateYmd}" })
+        val oldTestsScore = oldTestsSnapshot.associateBy({ it.id }, { "${it.points}|${it.grade}" })
 
         if (auth.isLoggedIn) {
             if (syncCfg.syncSchedule) {
@@ -116,7 +118,14 @@ class UsosSyncWorker(
                     if (tests.isNotEmpty()) {
                         repo.saveSyncedTests(tests)
                         if (notif.notifyTests && oldTests.isNotEmpty()) {
-                            val changed = tests.filter { oldTests[it.id] != "${it.points}|${it.grade}|${it.dateYmd}" }
+                            val changed = tests.filter { t ->
+                                if (notif.notifyTestsOnlyGraded) {
+                                    val hasScore = !t.grade.isNullOrBlank() || t.points != null
+                                    hasScore && oldTestsScore[t.id] != "${t.points}|${t.grade}"
+                                } else {
+                                    oldTests[t.id] != "${t.points}|${t.grade}|${t.dateYmd}"
+                                }
+                            }
                             if (changed.isNotEmpty()) {
                                 val summary = changed.take(3).joinToString(", ") { "${it.courseName}: ${it.title}" }
                                 NotificationHelper.notifyNewTests(

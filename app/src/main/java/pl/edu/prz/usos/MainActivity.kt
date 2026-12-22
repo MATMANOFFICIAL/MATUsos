@@ -139,6 +139,8 @@ class MainActivity : ComponentActivity() {
                 val schedule by viewModel.schedule.collectAsState()
                 val grades by viewModel.grades.collectAsState()
                 val tests by viewModel.tests.collectAsState()
+                val unreadGradeIds by viewModel.unreadGradeIds.collectAsState()
+                val unreadTestIds by viewModel.unreadTestIds.collectAsState()
                 val groups by viewModel.groups.collectAsState()
                 val syncInfo by viewModel.syncInfo.collectAsState()
                 val isUsosLoggedIn by viewModel.isUsosLoggedIn.collectAsState()
@@ -161,6 +163,8 @@ class MainActivity : ComponentActivity() {
                 val selectedFaculty by viewModel.settingsPrefs.faculty.collectAsState()
                 val lastTestsSyncStatus by viewModel.lastTestsSyncStatus.collectAsState()
                 val autoCheckUpdates by viewModel.settingsPrefs.autoCheckUpdates.collectAsState()
+                val showUnreadBadges by viewModel.settingsPrefs.showUnreadBadges.collectAsState()
+                val hideUngradedTests by viewModel.settingsPrefs.hideUngradedTests.collectAsState()
                 val startScreenMode by viewModel.settingsPrefs.startScreenMode.collectAsState()
                 val appUpdateState by viewModel.appUpdateState.collectAsState()
 
@@ -274,7 +278,10 @@ class MainActivity : ComponentActivity() {
                                 isRefreshing = isSyncing,
                                 onRefresh = viewModel::refreshGradesOnly,
                                 onSelectGrade = viewModel::loadGradeDistribution,
-                                onDismissDistribution = viewModel::clearGradeDistribution
+                                onDismissDistribution = viewModel::clearGradeDistribution,
+                                unreadGradeIds = unreadGradeIds,
+                                showUnreadBadges = showUnreadBadges,
+                                onMarkGradesRead = viewModel::markGradesAsRead
                             )
                             AppModule.TESTS -> TestsScreen(
                                 tests = tests,
@@ -283,7 +290,12 @@ class MainActivity : ComponentActivity() {
                                 lastSyncDiagnostic = lastTestsSyncStatus,
                                 onRefresh = viewModel::refreshTestsOnly,
                                 onAddManualTest = viewModel::addManualTest,
-                                onDeleteTest = viewModel::deleteTest
+                                onDeleteTest = viewModel::deleteTest,
+                                unreadTestIds = unreadTestIds,
+                                showUnreadBadges = showUnreadBadges,
+                                hideUngraded = hideUngradedTests,
+                                onToggleHideUngraded = viewModel.settingsPrefs::setHideUngradedTests,
+                                onMarkTestsRead = viewModel::markTestsAsRead
                             )
                             AppModule.MORE -> MoreHubScreen(
                                 modulesConfig = modulesConfig,
@@ -387,7 +399,9 @@ class MainActivity : ComponentActivity() {
                                 onDownloadUpdate = viewModel::downloadAndInstallUpdate,
                                 onRetryInstallUpdate = viewModel::retryInstallDownloadedUpdate,
                                 startScreenMode = startScreenMode,
-                                onStartScreenModeChange = viewModel.settingsPrefs::setStartScreenMode
+                                onStartScreenModeChange = viewModel.settingsPrefs::setStartScreenMode,
+                                showUnreadBadges = showUnreadBadges,
+                                onShowUnreadBadgesChange = viewModel.settingsPrefs::setShowUnreadBadges
                             )
                             else -> MoreHubScreen(
                                 modulesConfig = listOf(ModuleConfig(activeModule, ModulePlacement.TILE)),
@@ -463,6 +477,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.reloadFromLocal()
         viewModel.autoSyncOnResume()
         val mode = getSharedPreferences("matusos_theme", Context.MODE_PRIVATE)
             .getString("mode", ThemeMode.SYSTEM.name)

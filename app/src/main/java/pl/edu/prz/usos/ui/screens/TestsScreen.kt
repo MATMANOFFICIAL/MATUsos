@@ -1,6 +1,7 @@
 package pl.edu.prz.usos.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,14 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -49,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -76,7 +82,12 @@ fun TestsScreen(
         maxPoints: Double?,
         description: String
     ) -> Unit,
-    onDeleteTest: (String) -> Unit
+    onDeleteTest: (String) -> Unit,
+    unreadTestIds: Set<String> = emptySet(),
+    showUnreadBadges: Boolean = true,
+    hideUngraded: Boolean = true,
+    onToggleHideUngraded: (Boolean) -> Unit = {},
+    onMarkTestsRead: (List<TestItem>) -> Unit = {}
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedTest by remember { mutableStateOf<TestItem?>(null) }
@@ -86,8 +97,12 @@ fun TestsScreen(
         selectedCourseKey = null
     }
 
-    val groupedBySemester = remember(tests) {
+    val groupedBySemester = remember(tests, hideUngraded) {
         tests
+            .filter { t ->
+                if (hideUngraded) !t.grade.isNullOrBlank() || t.points != null || t.nodeId == "manual"
+                else true
+            }
             .groupBy { resolveTestTermId(it) to it.courseName.ifBlank { "Inny przedmiot" } }
             .mapValues { (_, list) ->
                 list.sortedWith(
@@ -96,9 +111,7 @@ fun TestsScreen(
                         .thenBy { it.title }
                 )
             }
-            .filter { (_, list) ->
-                list.any { !it.grade.isNullOrBlank() || it.points != null || it.nodeId == "manual" }
-            }
+            .filter { (_, list) -> list.isNotEmpty() }
             .entries
             .groupBy { it.key.first }
             .entries
@@ -115,6 +128,15 @@ fun TestsScreen(
             }
     }
 
+    val allVisibleTests = remember(groupedBySemester) {
+        groupedBySemester.flatMap { (_, courses) -> courses.flatMap { (_, list) -> list } }
+    }
+
+    val unreadVisibleTests = remember(allVisibleTests, unreadTestIds, showUnreadBadges) {
+        if (!showUnreadBadges) emptyList()
+        else allVisibleTests.filter { it.id in unreadTestIds }
+    }
+
     val selectedCourseTests = remember(groupedBySemester, selectedCourseKey) {
         val key = selectedCourseKey ?: return@remember emptyList()
         groupedBySemester
@@ -123,6 +145,11 @@ fun TestsScreen(
             ?.firstOrNull { it.first == key.second }
             ?.second
             .orEmpty()
+    }
+
+    val unreadInSelectedCourse = remember(selectedCourseTests, unreadTestIds, showUnreadBadges) {
+        if (!showUnreadBadges) emptyList()
+        else selectedCourseTests.filter { it.id in unreadTestIds }
     }
 
     Scaffold(
@@ -182,6 +209,53 @@ fun TestsScreen(
                 }
             }
 
+            // Compact toggle bar: hide ungraded tests & mark all read
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                tonalElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Ukryj bez ocen",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Switch(
+                            checked = hideUngraded,
+                            onCheckedChange = onToggleHideUngraded
+                        )
+                    }
+                    val markTarget = if (selectedCourseKey != null) unreadInSelectedCourse else unreadVisibleTests
+                    if (showUnreadBadges && markTarget.isNotEmpty()) {
+                        TextButton(
+                            onClick = { onMarkTestsRead(markTarget) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DoneAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Przeczytane (${markTarget.size})",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
                 onRefresh = onRefresh,
@@ -201,12 +275,31 @@ fun TestsScreen(
                                 Text("← Wróć do listy przedmiotów")
                             }
                         }
-                        items(selectedCourseTests, key = { it.id }) { test ->
-                            TestCard(
-                                test = test,
-                                onClick = { selectedTest = test },
-                                onDelete = { onDeleteTest(test.id) }
-                            )
+                        if (selectedCourseTests.isEmpty()) {
+                            item(key = "empty_course") {
+                                Text(
+                                    text = "Brak wpisanych ocen i punktów dla tego przedmiotu (wyłącz „Ukryj bez ocen”, aby zobaczyć puste pozycje).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else {
+                            items(selectedCourseTests, key = { it.id }) { test ->
+                                val isUnread = showUnreadBadges && test.id in unreadTestIds
+                                TestCard(
+                                    test = test,
+                                    isUnread = isUnread,
+                                    onMarkRead = { onMarkTestsRead(listOf(test)) },
+                                    onClick = {
+                                        if (isUnread) {
+                                            onMarkTestsRead(listOf(test))
+                                        }
+                                        selectedTest = test
+                                    },
+                                    onDelete = { onDeleteTest(test.id) }
+                                )
+                            }
                         }
                     }
                 } else if (groupedBySemester.isEmpty()) {
@@ -220,7 +313,11 @@ fun TestsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Brak przedmiotów z ocenami lub punktami.\nZsynchronizuj z USOS PRz w zakładce Ustawienia lub przeciągnij w dół.",
+                                text = if (hideUngraded && tests.isNotEmpty()) {
+                                    "Brak przedmiotów z wpisanymi ocenami lub punktami.\nWyłącz przełącznik „Ukryj bez ocen”, aby zobaczyć pozostałe pozycje (${tests.size})."
+                                } else {
+                                    "Brak przedmiotów z ocenami lub punktami.\nZsynchronizuj z USOS PRz w zakładce Ustawienia lub przeciągnij w dół."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF607D8B)
                             )
@@ -255,6 +352,7 @@ fun TestsScreen(
                             ) { (courseName, courseTests) ->
                                 val gradedCount = courseTests.count { !it.grade.isNullOrBlank() || it.points != null }
                                 val latestDate = courseTests.firstOrNull { it.dateYmd.isNotBlank() }?.dateYmd
+                                val hasUnread = showUnreadBadges && courseTests.any { it.id in unreadTestIds }
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -268,11 +366,25 @@ fun TestsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = courseName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                if (hasUnread) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(8.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.primary)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = courseName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                            }
                                             Spacer(Modifier.height(2.dp))
                                             Text(
                                                 text = listOfNotNull(
@@ -320,6 +432,8 @@ fun TestsScreen(
 @Composable
 private fun TestCard(
     test: TestItem,
+    isUnread: Boolean = false,
+    onMarkRead: () -> Unit = {},
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -334,16 +448,43 @@ private fun TestCard(
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = test.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isUnread) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                        Text(
+                            text = test.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     Text(
                         text = listOf(test.type, test.dateYmd).filter { it.isNotBlank() }.joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF546E7A)
                     )
+                }
+                if (isUnread) {
+                    IconButton(
+                        onClick = onMarkRead,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Oznacz jako przeczytane",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
                 if (!test.grade.isNullOrBlank()) {
                     Surface(

@@ -3,6 +3,9 @@ package pl.edu.prz.usos
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.edu.prz.usos.data.local.UsosRepository
+import pl.edu.prz.usos.data.model.GradeItem
+import pl.edu.prz.usos.data.model.TestItem
 import pl.edu.prz.usos.data.model.termSortKey
 import pl.edu.prz.usos.data.remote.FacultyResourceKind
 import pl.edu.prz.usos.data.remote.FacultyScheduleScraper
@@ -190,5 +193,28 @@ class UsosUnitTests {
         assertEquals("B", cal.weekTypeFor(java.time.LocalDate.of(2027, 1, 7)))
         assertEquals("A", cal.weekTypeFor(java.time.LocalDate.of(2027, 3, 1)))
         assertEquals("B", cal.weekTypeFor(java.time.LocalDate.of(2027, 3, 8)))
+    }
+
+    @Test
+    fun unreadTracking_detectsNewAndChangedItemsWithoutBreakingOnResync() {
+        val g1 = GradeItem("g1", "C1", "Algorytm", "2026/27Z", "Zimowy 26/27", "Wykład", "4.0", "", 4.0, 1, "2026-12-01", "", 100L)
+        val g2 = GradeItem("g2", "C2", "Grafika", "2026/27Z", "Zimowy 26/27", "Lab", "5.0", "", 2.0, 1, "2026-12-20", "", 200L)
+        val g1Updated = g1.copy(valueSymbol = "4.5", updatedAt = 300L)
+        val g1ResyncedSame = g1.copy(updatedAt = 999L, dateModified = "2026-12-22")
+
+        val seenGrades = mapOf("g1" to UsosRepository.gradeFingerprint(g1))
+        assertEquals(emptySet<String>(), UsosRepository.findUnreadIds(listOf(g1ResyncedSame), seenGrades, { it.id }, UsosRepository::gradeFingerprint))
+        assertEquals(setOf("g2"), UsosRepository.findUnreadIds(listOf(g1, g2), seenGrades, { it.id }, UsosRepository::gradeFingerprint))
+        assertEquals(setOf("g1"), UsosRepository.findUnreadIds(listOf(g1Updated), seenGrades, { it.id }, UsosRepository::gradeFingerprint))
+
+        val t1 = TestItem("t1", "n1", "C1", "SO", "Projekt", "Projekt", null, 20.0, null, "2026-12-01", "", false, 100L, "2026/27Z")
+        val t2 = TestItem("t2", "n2", "C2", "Grafika", "Sprawdzian 1", "Kolokwium", 15.0, 20.0, "4.0", "2026-12-20", "", true, 200L, "2026/27Z")
+        val t1ResyncedSame = t1.copy(dateYmd = "2026-12-22", updatedAt = 500L)
+        val t1Graded = t1.copy(points = 18.0, updatedAt = 600L)
+
+        val seenTests = mapOf("t1" to UsosRepository.testFingerprint(t1))
+        assertEquals(emptySet<String>(), UsosRepository.findUnreadIds(listOf(t1ResyncedSame), seenTests, { it.id }, UsosRepository::testFingerprint))
+        assertEquals(setOf("t2"), UsosRepository.findUnreadIds(listOf(t1, t2), seenTests, { it.id }, UsosRepository::testFingerprint))
+        assertEquals(setOf("t1"), UsosRepository.findUnreadIds(listOf(t1Graded), seenTests, { it.id }, UsosRepository::testFingerprint))
     }
 }

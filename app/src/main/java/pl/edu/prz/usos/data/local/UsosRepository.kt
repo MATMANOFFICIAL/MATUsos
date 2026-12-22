@@ -43,15 +43,25 @@ class UsosRepository(private val context: Context) {
     private val _syncInfo = MutableStateFlow(SyncInfo())
     val syncInfo: StateFlow<SyncInfo> = _syncInfo.asStateFlow()
 
+    private val _unreadGradeIds = MutableStateFlow<Set<String>>(emptySet())
+    val unreadGradeIds: StateFlow<Set<String>> = _unreadGradeIds.asStateFlow()
+
+    private val _unreadTestIds = MutableStateFlow<Set<String>>(emptySet())
+    val unreadTestIds: StateFlow<Set<String>> = _unreadTestIds.asStateFlow()
+
     init {
         reloadFromLocalDb()
     }
 
     fun reloadFromLocalDb() {
-        _schedule.value = db.getAllSchedule()
-        _grades.value = db.getAllGrades()
-        _tests.value = db.getAllTests()
-        _groups.value = db.getAllGroups()
+        val loadedSchedule = db.getAllSchedule()
+        val loadedGrades = db.getAllGrades()
+        val loadedTests = db.getAllTests()
+        val loadedGroups = db.getAllGroups()
+        _schedule.value = loadedSchedule
+        _grades.value = loadedGrades
+        _tests.value = loadedTests
+        _groups.value = loadedGroups
         _syncInfo.value = SyncInfo(
             lastScheduleSync = db.getMeta("last_schedule_sync", "0").toLongOrNull() ?: 0L,
             lastGradesSync = db.getMeta("last_grades_sync", "0").toLongOrNull() ?: 0L,
@@ -61,6 +71,100 @@ class UsosRepository(private val context: Context) {
             studentIndex = db.getMeta("student_index", ""),
             faculty = db.getMeta("faculty", "Politechnika Rzeszowska")
         )
+        _unreadGradeIds.value = computeAndSeedUnreadIds(
+            initKey = META_SEEN_GRADES_INIT,
+            mapKey = META_SEEN_GRADES_MAP,
+            items = loadedGrades,
+            idOf = { it.id },
+            fingerprintOf = ::gradeFingerprint
+        )
+        _unreadTestIds.value = computeAndSeedUnreadIds(
+            initKey = META_SEEN_TESTS_INIT,
+            mapKey = META_SEEN_TESTS_MAP,
+            items = loadedTests.filter { it.nodeId != "manual" },
+            idOf = { it.id },
+            fingerprintOf = ::testFingerprint
+        )
+    }
+
+    private fun <T> computeAndSeedUnreadIds(
+        initKey: String,
+        mapKey: String,
+        items: List<T>,
+        idOf: (T) -> String,
+        fingerprintOf: (T) -> String
+    ): Set<String> {
+        val initialized = db.getMeta(initKey, "false") == "true"
+        if (!initialized) {
+            if (items.isNotEmpty()) {
+                val seeded = items.associate { idOf(it) to fingerprintOf(it) }
+                writeSeenMap(mapKey, seeded)
+                db.setMeta(initKey, "true")
+            }
+            return emptySet()
+        }
+        val seenMap = readSeenMap(mapKey)
+        return findUnreadIds(items, seenMap, idOf, fingerprintOf)
+    }
+
+    private fun readSeenMap(key: String): MutableMap<String, String> {
+        val raw = db.getMeta(key, "")
+        if (raw.isBlank()) return mutableMapOf()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val out = mutableMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = obj.optString(k, "")
+            }
+            out
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private fun writeSeenMap(key: String, map: Map<String, String>) {
+        val obj = JSONObject()
+        for ((k, v) in map) obj.put(k, v)
+        db.setMeta(key, obj.toString())
+    }
+
+    suspend fun markGradesAsRead(items: List<GradeItem>) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
+        val currentMap = readSeenMap(META_SEEN_GRADES_MAP)
+        var changed = false
+        for (g in items) {
+            val fp = gradeFingerprint(g)
+            if (currentMap[g.id] != fp) {
+                currentMap[g.id] = fp
+                changed = true
+            }
+        }
+        if (changed) {
+            writeSeenMap(META_SEEN_GRADES_MAP, currentMap)
+            db.setMeta(META_SEEN_GRADES_INIT, "true")
+            val markedIds = items.map { it.id }.toSet()
+            _unreadGradeIds.value = _unreadGradeIds.value - markedIds
+        }
+    }
+
+    suspend fun markTestsAsRead(items: List<TestItem>) = withContext(Dispatchers.IO) {
+        val synced = items.filter { it.nodeId != "manual" }
+        if (synced.isEmpty()) return@withContext
+        val currentMap = readSeenMap(META_SEEN_TESTS_MAP)
+        var changed = false
+        for (t in synced) {
+            val fp = testFingerprint(t)
+            if (currentMap[t.id] != fp) {
+                currentMap[t.id] = fp
+                changed = true
+            }
+        }
+        if (changed) {
+            writeSeenMap(META_SEEN_TESTS_MAP, currentMap)
+            db.setMeta(META_SEEN_TESTS_INIT, "true")
+            val markedIds = synced.map { it.id }.toSet()
+            _unreadTestIds.value = _unreadTestIds.value - markedIds
+        }
     }
 
     private val externalScheduleSources = listOf("demo", "pei_import", "ical", "usos_api")
@@ -309,5 +413,23 @@ class UsosRepository(private val context: Context) {
             source = "manual",
             updatedAt = System.currentTimeMillis()
         )
+
+        const val META_SEEN_GRADES_INIT = "seen_grades_initialized"
+        const val META_SEEN_GRADES_MAP = "seen_grades_map"
+        const val META_SEEN_TESTS_INIT = "seen_tests_initialized"
+        const val META_SEEN_TESTS_MAP = "seen_tests_map"
+
+        fun gradeFingerprint(g: GradeItem): String = g.valueSymbol.trim()
+
+        fun testFingerprint(t: TestItem): String = "${t.points ?: ""}|${t.grade?.trim().orEmpty()}"
+
+        fun <T> findUnreadIds(
+            items: List<T>,
+            seenMap: Map<String, String>,
+            idOf: (T) -> String,
+            fingerprintOf: (T) -> String
+        ): Set<String> = items
+            .filter { item -> seenMap[idOf(item)] != fingerprintOf(item) }
+            .mapTo(mutableSetOf()) { idOf(it) }
     }
 }

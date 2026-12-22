@@ -63,6 +63,7 @@ data class ModuleConfig(
 data class NotificationSettings(
     val notifyGrades: Boolean = true,
     val notifyTests: Boolean = true,
+    val notifyTestsOnlyGraded: Boolean = true,
     val notifyScheduleChange: Boolean = true,
     val notifyUsosDown: Boolean = false,
     val notifyUsosUp: Boolean = false
@@ -98,6 +99,22 @@ class AppSettingsPreferences(context: Context) {
     fun setAutoCheckUpdates(enabled: Boolean) {
         prefs.edit().putBoolean("auto_check_updates", enabled).apply()
         _autoCheckUpdates.value = enabled
+    }
+
+    private val _showUnreadBadges = MutableStateFlow(prefs.getBoolean("show_unread_badges", true))
+    val showUnreadBadges: StateFlow<Boolean> = _showUnreadBadges.asStateFlow()
+
+    fun setShowUnreadBadges(enabled: Boolean) {
+        prefs.edit().putBoolean("show_unread_badges", enabled).apply()
+        _showUnreadBadges.value = enabled
+    }
+
+    private val _hideUngradedTests = MutableStateFlow(prefs.getBoolean("hide_ungraded_tests", true))
+    val hideUngradedTests: StateFlow<Boolean> = _hideUngradedTests.asStateFlow()
+
+    fun setHideUngradedTests(hidden: Boolean) {
+        prefs.edit().putBoolean("hide_ungraded_tests", hidden).apply()
+        _hideUngradedTests.value = hidden
     }
 
     private val _startScreenMode = MutableStateFlow(prefs.getString("start_screen_mode", START_FIRST_TAB) ?: START_FIRST_TAB)
@@ -210,6 +227,7 @@ class AppSettingsPreferences(context: Context) {
     private fun loadNotifications() = NotificationSettings(
         notifyGrades = prefs.getBoolean("notify_grades", true),
         notifyTests = prefs.getBoolean("notify_tests", true),
+        notifyTestsOnlyGraded = prefs.getBoolean("notify_tests_only_graded", true),
         notifyScheduleChange = prefs.getBoolean("notify_schedule", true),
         notifyUsosDown = prefs.getBoolean("notify_usos_down", false),
         notifyUsosUp = prefs.getBoolean("notify_usos_up", false)
@@ -242,6 +260,7 @@ class AppSettingsPreferences(context: Context) {
         prefs.edit()
             .putBoolean("notify_grades", next.notifyGrades)
             .putBoolean("notify_tests", next.notifyTests)
+            .putBoolean("notify_tests_only_graded", next.notifyTestsOnlyGraded)
             .putBoolean("notify_schedule", next.notifyScheduleChange)
             .putBoolean("notify_usos_down", next.notifyUsosDown)
             .putBoolean("notify_usos_up", next.notifyUsosUp)

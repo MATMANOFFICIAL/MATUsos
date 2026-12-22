@@ -13,6 +13,12 @@
 
 ---
 
+## Nowości w 1.7.0
+
+- **Powiadomienia o sprawdzianach**: nowa opcja w Ustawieniach **„Tylko z wpisaną oceną lub punktami”** (domyślnie włączona), dzięki której puste rubryki dodane przez prowadzących nie wysyłają powiadomień.
+- **Przełącznik „Ukryj bez ocen”**: dostępny bezpośrednio w zakładce **Sprawdziany**, pozwala w dowolnym momencie pokazać również nieocenione pozycje i przedmioty.
+- **Kropki nowości i oznaczanie jako przeczytane**: nowe lub zaktualizowane oceny i sprawdziany dostają dyskretną kropkę (stan jest zapisywany osobno i nie psuje się przy synchronizacji), przyciski szybkiego oznaczania jako przeczytane (`✓` i zbiorczy przycisk) oraz przełącznik w **Ustawieniach**, który pozwala całkowicie wyłączyć tę funkcję razem z przyciskami.
+
 ## Nowości w 1.6.0
 
 - **Plan zajęć**: synchronizacja obejmuje wcześniejsze dni semestru i nie usuwa z lokalnej kopii dni poza aktualizowanym zakresem.
@@ -24,7 +30,8 @@
 - **Pełna kopia lokalna (SQLite + cache HTML/JSON)**: plan zajęć, oceny (w tym ECTS, średnia i rozkład ocen), sprawdziany z punktacją, grupy zajęciowe, kalendarz akademicki, siatki KRK/sylabusy oraz Plan Ogólny są zapisywane lokalnie — aplikacja działa natychmiast i bez dostępu do internetu, a nieudane odświeżenie offline nie usuwa zapisanych danych.
 - **Sprawdziany i punkty (`crstests`)**:
   - Obsługa drzewiastej struktury sprawdzianów i punktacji z USOS API PRz.
-  - Podział na semestry i sortowanie od najnowszych do najstarszych, ukrywanie przedmiotów bez żadnych ocen/punktów oraz podgląd ocen dopiero po kliknięciu wybranego przedmiotu.
+  - Podział na semestry i sortowanie od najnowszych do najstarszych, przełącznik **„Ukryj bez ocen”** w samej zakładce oraz podgląd ocen dopiero po kliknięciu wybranego przedmiotu.
+  - Oznaczanie nowych/zaktualizowanych ocen i sprawdzianów kropką oraz przyciski oznaczania jako przeczytane (z opcją całkowitego wyłączenia w **Ustawieniach**).
 - **Podświetlanie aktualnie trwających zajęć**: w planie zajęć oraz na widżecie trwające teraz zajęcia są wyróżnione ramką i kolorem akcentu na podstawie zegara systemu.
 - **Odświeżanie przeciągnięciem (Pull-to-refresh)**: przeciągnięcie w dół/górę na dowolnym ekranie pobierającym dane odświeża wyłącznie bieżący widok.
 - **Widżet planu zajęć (motyw aplikacji)**:
@@ -48,7 +55,7 @@
   - W ustawieniach (**Ustawienia → Dostosuj układ i kolejność**) możesz dla każdego modułu wybrać, czy ma być **Zakładką**, **Kafelkiem** w „Więcej” czy **Ukryty**, oraz dowolnie zmieniać ich kolejność.
 - **Inteligentne powiadomienia i synchronizacja**:
   - Konfigurowalny interwał synchronizacji w tle (`Wyłączona`, `15 min`, `30 min`, `1 godz.`, `3 godz.`, `6 godz.`), opcja **Tylko Wi‑Fi** oraz osobne przełączniki co synchronizować (*Plan*, *Oceny*, *Sprawdziany*, *Grupy*).
-  - Osobne powiadomienia o **nowych ocenach**, **nowych sprawdzianach**, **zmianach w planie na najbliższe 2 tygodnie**, a także opcjonalne jednorazowe alerty o **awarii (downtime)** i **powrocie działania (uptime)** serwerów USOS PRz.
+  - Osobne powiadomienia o **nowych ocenach**, **nowych sprawdzianach** (z opcją ograniczenia tylko do pozycji z wpisaną oceną lub punktami), **zmianach w planie na najbliższe 2 tygodnie**, a także opcjonalne jednorazowe alerty o **awarii (downtime)** i **powrocie działania (uptime)** serwerów USOS PRz.
 - **Motywy kolorystyczne**:
   - **Systemowy / Jasny / Ciemny / AMOLED** (czysta czerń `#000000`) oraz **Własny** (rozszerzona paleta kolorów do wyboru osobno dla tła bazowego, paska górnego, koloru głównego i akcentu).
 

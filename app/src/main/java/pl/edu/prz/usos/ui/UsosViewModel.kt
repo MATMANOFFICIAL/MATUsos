@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,8 +58,28 @@ class UsosViewModel(application: Application) : AndroidViewModel(application) {
     val schedule = repository.schedule
     val grades = repository.grades
     val tests = repository.tests
+    val unreadGradeIds = repository.unreadGradeIds
+    val unreadTestIds = repository.unreadTestIds
     val groups = repository.groups
     val syncInfo = repository.syncInfo
+
+    fun reloadFromLocal() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.reloadFromLocalDb()
+        }
+    }
+
+    fun markGradesAsRead(items: List<GradeItem>) {
+        viewModelScope.launch {
+            repository.markGradesAsRead(items)
+        }
+    }
+
+    fun markTestsAsRead(items: List<TestItem>) {
+        viewModelScope.launch {
+            repository.markTestsAsRead(items)
+        }
+    }
 
     private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()

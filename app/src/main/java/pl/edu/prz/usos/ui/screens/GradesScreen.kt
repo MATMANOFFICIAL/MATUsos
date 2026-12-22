@@ -19,11 +19,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,7 +72,10 @@ fun GradesScreen(
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     onSelectGrade: (GradeItem) -> Unit = {},
-    onDismissDistribution: () -> Unit = {}
+    onDismissDistribution: () -> Unit = {},
+    unreadGradeIds: Set<String> = emptySet(),
+    showUnreadBadges: Boolean = true,
+    onMarkGradesRead: (List<GradeItem>) -> Unit = {}
 ) {
     val terms = remember(grades) {
         listOf("Wszystkie") + grades.map { it.termName.ifBlank { it.termId } }.distinct()
@@ -79,6 +86,11 @@ fun GradesScreen(
     val filteredGrades = remember(grades, selectedTerm) {
         if (selectedTerm == "Wszystkie") grades
         else grades.filter { (it.termName.ifBlank { it.termId }) == selectedTerm }
+    }
+
+    val unreadInFiltered = remember(filteredGrades, unreadGradeIds, showUnreadBadges) {
+        if (!showUnreadBadges) emptyList()
+        else filteredGrades.filter { it.id in unreadGradeIds }
     }
 
     val numericGrades = remember(filteredGrades) {
@@ -175,15 +187,63 @@ fun GradesScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(terms) { term ->
+                            val termHasUnread = showUnreadBadges && (
+                                if (term == "Wszystkie") grades.any { it.id in unreadGradeIds }
+                                else grades.any { (it.termName.ifBlank { it.termId }) == term && it.id in unreadGradeIds }
+                            )
                             FilterChip(
                                 selected = selectedTerm == term,
                                 onClick = { selectedTerm = term },
-                                label = { Text(term) }
+                                label = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(term)
+                                        if (termHasUnread) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                            )
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(6.dp))
+                    if (showUnreadBadges && unreadInFiltered.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Nowe oceny: ${unreadInFiltered.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            TextButton(
+                                onClick = { onMarkGradesRead(unreadInFiltered) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DoneAll,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Oznacz jako przeczytane", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                    }
 
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -191,9 +251,15 @@ fun GradesScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filteredGrades, key = { it.id }) { grade ->
+                            val isUnread = showUnreadBadges && grade.id in unreadGradeIds
                             GradeCard(
                                 grade = grade,
+                                isUnread = isUnread,
+                                onMarkRead = { onMarkGradesRead(listOf(grade)) },
                                 onClick = {
+                                    if (isUnread) {
+                                        onMarkGradesRead(listOf(grade))
+                                    }
                                     selectedGradeForDialog = grade
                                     onSelectGrade(grade)
                                 }
@@ -229,6 +295,8 @@ private fun SummaryStat(label: String, value: String) {
 @Composable
 private fun GradeCard(
     grade: GradeItem,
+    isUnread: Boolean = false,
+    onMarkRead: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val gradeColor = when (grade.valueSymbol.uppercase()) {
@@ -272,11 +340,25 @@ private fun GradeCard(
             Spacer(Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = grade.courseName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isUnread) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                    Text(
+                        text = grade.courseName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
                 val subtitle = buildString {
                     append(grade.classType)
                     if (grade.termName.isNotBlank()) append(" • ${grade.termName}")
@@ -295,6 +377,20 @@ private fun GradeCard(
                         text = footerParts.joinToString(" • "),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF78909C)
+                    )
+                }
+            }
+
+            if (isUnread) {
+                IconButton(
+                    onClick = onMarkRead,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Oznacz jako przeczytane",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
