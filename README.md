@@ -13,18 +13,6 @@
 
 ---
 
-## Nowości w 1.7.0
-
-- **Powiadomienia o sprawdzianach**: nowa opcja w Ustawieniach **„Tylko z wpisaną oceną lub punktami”** (domyślnie włączona), dzięki której puste rubryki dodane przez prowadzących nie wysyłają powiadomień.
-- **Przełącznik „Ukryj bez ocen”**: dostępny bezpośrednio w zakładce **Sprawdziany**, pozwala w dowolnym momencie pokazać również nieocenione pozycje i przedmioty.
-- **Kropki nowości i oznaczanie jako przeczytane**: nowe lub zaktualizowane oceny i sprawdziany dostają dyskretną kropkę (stan jest zapisywany osobno i nie psuje się przy synchronizacji), przyciski szybkiego oznaczania jako przeczytane (`✓` i zbiorczy przycisk) oraz przełącznik w **Ustawieniach**, który pozwala całkowicie wyłączyć tę funkcję razem z przyciskami.
-
-## Nowości w 1.6.0
-
-- **Plan zajęć**: synchronizacja obejmuje wcześniejsze dni semestru i nie usuwa z lokalnej kopii dni poza aktualizowanym zakresem.
-- **Programy studiów i sylabusy KRK**: dokładniejsze dopasowanie kart przedmiotów, responsywny podgląd treści i tabel w aplikacji oraz lista dostępnych opcji przedmiotów wybieralnych.
-- **Widżet**: motyw zgodny z ustawieniem aplikacji (systemowy, jasny, ciemny, AMOLED lub własny); nawigacja tylko o dzień, z większymi, kwadratowymi strzałkami.
-
 ## Najważniejsze funkcje (Telefon `:app`)
 
 - **Pełna kopia lokalna (SQLite + cache HTML/JSON)**: plan zajęć, oceny (w tym ECTS, średnia i rozkład ocen), sprawdziany z punktacją, grupy zajęciowe, kalendarz akademicki, siatki KRK/sylabusy oraz Plan Ogólny są zapisywane lokalnie — aplikacja działa natychmiast i bez dostępu do internetu, a nieudane odświeżenie offline nie usuwa zapisanych danych.
